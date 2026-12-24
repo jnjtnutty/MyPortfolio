@@ -1,4 +1,3 @@
-import Image from "next/image";
 import "./info.css";
 
 const experience = [
@@ -10,9 +9,9 @@ const experience = [
 ];
 
 const interests = [
-  ["Dog", "dog", "Pattaraporn’s husky"],
-  ["Ice skate", "ice-skate", "Pattaraporn on the ice"],
-  ["Boba tea", "boba-tea", "Pattaraporn holding her boba tea"],
+  ["Dog", "dog", "A black-and-white husky on a leash"],
+  ["Ice skate", "ice-skate", "Pattaraporn on the ice in orange skates"],
+  ["Boba tea", "boba-tea", "Pattaraporn sipping boba tea through a red straw"],
 ];
 
 export default function Info() {
@@ -20,7 +19,11 @@ export default function Info() {
     <section className="info" aria-labelledby="info">
       <h2 id="info" tabIndex={-1}>Info</h2>
       <div className="info-profile">
-        <Image src="/info/portrait.webp" width={640} height={800} sizes="(min-width: 800px) 32vw, 94vw" alt="Pattaraporn in a cap by a waterfall" />
+        <picture>
+          <source media="(max-width: 799px)" srcSet="/info/info-waterfall-mobile.webp" />
+          <img src="/info/info-waterfall.webp" width="800" height="1000" loading="lazy"
+            alt="Pattaraporn wearing a cap in front of a waterfall" />
+        </picture>
         <div>
           <p className="info-intro">Software engineer specializing in Android, with a background in robotics and VR.</p>
           <h3>Experience</h3>
@@ -45,7 +48,7 @@ export default function Info() {
           <div className="interests">
             {interests.map(([label, file, alt]) => (
               <figure key={file}>
-                <Image src={`/info/${file}.webp`} width={420} height={420} sizes="(min-width: 1000px) 15vw, 30vw" alt={alt} />
+                <img src={`/info/like-${file}.webp`} width="480" height="480" loading="lazy" alt={alt} />
                 <figcaption>{label}</figcaption>
               </figure>
             ))}

@@ -25,5 +25,5 @@
 }
 @media (max-width: 49.99rem) {
   .info-profile, .info-details { grid-template-columns: 1fr; }
-  .info-profile > img { max-width: 28rem; }
+  .info-profile > picture { max-width: 28rem; }
 }
