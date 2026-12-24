@@ -10,12 +10,25 @@ and the exported files.
 
 ## Credit and licence (must appear on the published site)
 
-The body mesh is derived from **"chibi_figure_model" made with
-[Meshy](https://www.meshy.ai)** on the Free plan, which licenses it under
-**[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)**. The published
-site must show a credit such as:
+Both models were made with [Meshy](https://www.meshy.ai). Keep this credit
+on the published site until the founder confirms otherwise:
 
-> 3D character based on a model generated with Meshy (meshy.ai), CC BY 4.0. Modified.
+> 3D characters based on models generated with Meshy (meshy.ai), CC BY 4.0. Modified.
+
+Why (checked on Meshy's pages, terms "Last Updated: December 4, 2026"):
+
+- Free plan output is licensed under **CC BY 4.0** "as long as the free plan
+  customer provides appropriate credit to Meshy" (terms of use, section 3.2;
+  pricing page: "commercial use with attribution").
+- Paid plans (Starter and up) are "Private & Customer owned" and need no
+  credit.
+- Meshy's pages do not say whether upgrading changes the licence of models
+  made earlier, so a model made on the Free plan is treated as CC BY 4.0.
+- The human's shape (task `chibi_figure_model`, 2026-12-24 09:33 UTC) was
+  made before the founder's Starter plan began (the account's monthly cycle
+  started 10:28 UTC that day), so the credit applies at least to her. The
+  dog (task `chibi_husky_3d`, 10:36 UTC) appears to have been made after; the
+  founder has not confirmed this yet.
 
 | Made by Meshy | Built here (this folder) |
 | --- | --- |
