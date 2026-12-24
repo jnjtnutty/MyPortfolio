@@ -19,11 +19,13 @@ export default function Info() {
     <section className="info" aria-labelledby="info">
       <h2 id="info" tabIndex={-1}>Info</h2>
       <div className="info-profile">
-        <picture>
-          <source media="(max-width: 799px)" srcSet="/info/info-waterfall-mobile.webp" />
-          <img src="/info/info-waterfall.webp" width="800" height="1000" loading="lazy"
-            alt="Pattaraporn wearing a cap in front of a waterfall" />
-        </picture>
+        <img
+          src="/info/info-waterfall.webp"
+          srcSet="/info/info-waterfall-mobile.webp 480w, /info/info-waterfall.webp 800w"
+          sizes="auto, (max-width: 799px) min(calc(100vw - 2rem), 92vw, 28rem), min(30vw, 430px)"
+          width="800" height="1000" loading="lazy"
+          alt="Pattaraporn wearing a cap in front of a waterfall"
+        />
         <div>
           <p className="info-intro">Software engineer specializing in Android, with a background in robotics and VR.</p>
           <h3>Experience</h3>
