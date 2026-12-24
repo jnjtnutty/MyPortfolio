@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Character preview — Pattaraporn</title>
+    <style>
+      html, body { margin: 0; height: 100%; background: #f6efe3; color: #1c2b4a; font: 15px/1.4 system-ui, sans-serif; }
+      canvas { display: block; width: 100vw; height: 100vh; }
+      .controls { position: fixed; left: 16px; bottom: 16px; display: flex; flex-wrap: wrap; gap: 8px; max-width: calc(100vw - 32px); }
+      .controls button { font: inherit; padding: 8px 14px; border-radius: 999px; border: 2px solid #1c2b4a; background: #fff; color: #1c2b4a; cursor: pointer; }
+      .controls button:focus-visible { outline: 3px solid #1c2b4a; outline-offset: 3px; }
+      .controls button[aria-pressed='true'] { background: #1c2b4a; color: #fff; }
+      .controls button:disabled { opacity: 0.5; cursor: not-allowed; }
+      .note { position: fixed; left: 16px; top: 16px; margin: 0; }
+    </style>
+  </head>
+  <body>
+    <canvas aria-label="Stylized 3D chibi figure of Pattaraporn in a black cap, black top and charcoal cargo trousers"></canvas>
+    <p class="note">Review preview for SB-12. Loads public/pattaraporn.glb.</p>
+    <div class="controls" role="group" aria-label="Preview controls">
+      <button data-clip="idle">Idle</button>
+      <button data-clip="wave">Wave</button>
+      <button data-clip="sit">Sit</button>
+      <button data-turn aria-pressed="false">Turn</button>
+      <button data-view="front">Front</button>
+      <button data-view="threeQuarter">Three-quarter</button>
+      <button data-view="side">Side</button>
+      <button data-view="face">Face</button>
+    </div>
+    <script type="module" src="/src/preview.js"></script>
+  </body>
+</html>
