@@ -5,13 +5,15 @@
 // Radians, as offsets on top of whatever the current clip sets. Yaw turns
 // left/right (+ = toward the character's left, the viewer's right), pitch
 // nods (+ = look down). These are the ranges the clipping renders on SB-12
-// were checked at; going past them can push the long hair into the hood or
-// slide the eyes off the face.
+// were checked at; going past them can push the long hair into the shoulders
+// or slide the iris past the white of the eye.
 //
 // Order of influence (eyes lead, then head, then shoulders) is SB-11's job.
 
 export const LOOK_LIMITS = {
-  eyes: { yaw: 0.18, pitch: 0.12 },
+  // The eyeball shell is 15 cm in radius, so 0.14 rad slides the iris 2.1 cm,
+  // inside the 2.4 cm of eyeball kept around the opening (character.js).
+  eyes: { yaw: 0.14, pitch: 0.1 },
   head: { yaw: 0.5, pitch: 0.28 },
   chest: { yaw: 0.15, pitch: 0.06 },
 };

@@ -2,8 +2,9 @@
 // Preview page for the exported character
 // ==============================================================================
 //
-// Loads the COMPRESSED GLB from public/ (the file the site will ship), applies
-// the toon pass and lets a reviewer play the clips and turn the figure.
+// Loads the COMPRESSED GLB from public/ (the file the site will ship) with
+// the stock loader and materials (smooth shading, no outline) and lets a
+// reviewer play the clips and turn the figure.
 // scripts/render.mjs drives the same page through window.__char to capture
 // the review renders, so what the founder sees is what the file contains.
 //
@@ -13,9 +14,9 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
-import { applyToon } from './toon.js';
 import { applyLook } from './limits.js';
-import { PALETTE } from './palette.js';
+
+const BACKDROP = '#F6EFE3'; // cream from the approved direction (SB-22)
 
 const params = new URLSearchParams(location.search);
 const CAPTURE = params.has('capture'); // driven by scripts, render on demand
@@ -29,7 +30,7 @@ renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 
 const scene = new THREE.Scene();
-if (!TRANSPARENT) scene.background = new THREE.Color(PALETTE.backdrop);
+if (!TRANSPARENT) scene.background = new THREE.Color(BACKDROP);
 else document.documentElement.style.background = document.body.style.background = 'transparent';
 
 // One key light and a soft fill. No shadow maps (direction B).
@@ -49,7 +50,7 @@ scene.add(key);
   g.fillStyle = grad;
   g.fillRect(0, 0, 128, 128);
   const blob = new THREE.Mesh(
-    new THREE.PlaneGeometry(0.8, 0.8).rotateX(-Math.PI / 2),
+    new THREE.PlaneGeometry(0.7, 0.7).rotateX(-Math.PI / 2),
     new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false }),
   );
   blob.position.y = 0.001;
@@ -57,16 +58,17 @@ scene.add(key);
 }
 
 const camera = new THREE.PerspectiveCamera(26, 1, 0.05, 30);
+// The figure is 1.20 m tall; the eyes are at 0.85 m.
 const VIEWS = {
-  front: { az: 0, el: 0.05, dist: 4.1, y: 0.8 },
-  threeQuarter: { az: Math.PI * 0.22, el: 0.07, dist: 4.1, y: 0.8 },
-  side: { az: Math.PI / 2, el: 0.05, dist: 4.1, y: 0.8 },
-  back: { az: Math.PI, el: 0.05, dist: 4.1, y: 0.8 },
-  face: { az: 0, el: 0.02, dist: 1.25, y: 1.3 },
-  faceThreeQuarter: { az: Math.PI * 0.22, el: 0.02, dist: 1.25, y: 1.3 },
-  faceSide: { az: Math.PI / 2, el: 0.02, dist: 1.25, y: 1.3 },
-  faceBack: { az: Math.PI * 0.85, el: 0.05, dist: 1.5, y: 1.22 },
-  hero: { az: Math.PI * 0.12, el: 0.06, dist: 3.75, y: 0.79 },
+  front: { az: 0, el: 0.05, dist: 3.2, y: 0.6 },
+  threeQuarter: { az: Math.PI * 0.22, el: 0.07, dist: 3.2, y: 0.6 },
+  side: { az: Math.PI / 2, el: 0.05, dist: 3.2, y: 0.6 },
+  back: { az: Math.PI, el: 0.05, dist: 3.2, y: 0.6 },
+  face: { az: 0, el: 0.02, dist: 1.05, y: 0.86 },
+  faceThreeQuarter: { az: Math.PI * 0.22, el: 0.02, dist: 1.05, y: 0.86 },
+  faceSide: { az: Math.PI / 2, el: 0.02, dist: 1.05, y: 0.86 },
+  faceBack: { az: Math.PI * 0.85, el: 0.05, dist: 1.3, y: 0.8 },
+  hero: { az: Math.PI * 0.12, el: 0.06, dist: 2.95, y: 0.6 },
 };
 let view = { ...VIEWS.front };
 let turn = 0; // extra azimuth from the turntable
@@ -96,7 +98,6 @@ const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 const gltf = await loader.loadAsync('/pattaraporn.glb');
 const character = gltf.scene;
 scene.add(character);
-const toon = applyToon(character);
 const byName = {};
 character.traverse((o) => { if (o.isBone) byName[o.name] = o; });
 
@@ -158,7 +159,6 @@ function frame() {
   const dt = Math.min(clock.getDelta(), 0.1);
   if (turning) turn += dt * 0.6;
   mixer.update(dt);
-  toon.update();
   placeCamera();
   renderer.render(scene, camera);
 }
@@ -173,8 +173,10 @@ window.__char = {
   pose(name, t = 0, look = null) {
     mixer.stopAllAction();
     character.traverse((o) => { if (o.isBone) { o.position.copy(o.userData.restP); o.quaternion.copy(o.userData.restQ); } });
-    const body = character.getObjectByName('body');
-    if (body?.morphTargetInfluences) body.morphTargetInfluences[0] = 0;
+    for (const n of ['lidL', 'lidR']) {
+      const lid = character.getObjectByName(n);
+      lid.scale.copy(lid.userData.restS);
+    }
     if (name) {
       const a = actions[name];
       a.reset().play();
@@ -182,7 +184,6 @@ window.__char = {
       mixer.update(0);
     }
     if (look) applyLook(byName, look);
-    toon.update();
   },
   view(name, extraTurn = 0) { view = { ...VIEWS[name] }; turn = extraTurn; },
   render() { placeCamera(); renderer.render(scene, camera); },
@@ -190,7 +191,7 @@ window.__char = {
     let triangles = 0;
     let vertices = 0;
     character.traverse((o) => {
-      if (o.isMesh && !o.name.endsWith('_outline')) {
+      if (o.isMesh) {
         triangles += o.geometry.index ? o.geometry.index.count / 3 : o.geometry.attributes.position.count / 3;
         vertices += o.geometry.attributes.position.count;
       }
@@ -224,5 +225,8 @@ window.__char = {
     return frames / ((performance.now() - start) / 1000);
   },
 };
-character.traverse((o) => { if (o.isBone) { o.userData.restP = o.position.clone(); o.userData.restQ = o.quaternion.clone(); } });
+character.traverse((o) => {
+  if (o.isBone) { o.userData.restP = o.position.clone(); o.userData.restQ = o.quaternion.clone(); }
+  if (o.name === 'lidL' || o.name === 'lidR') o.userData.restS = o.scale.clone();
+});
 window.__charReady = true;

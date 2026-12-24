@@ -11,13 +11,14 @@
 //   has no visible jump.
 // - wave (2.2 s, play once): right hand up, three waves, back to rest.
 // - sit (1.2 s, play once and hold the last frame): lowers onto a seat about
-//   0.42 m high, hands resting on the thighs. Bam's Info section places the
-//   seat; the clip does not include one.
+//   0.21 m high (the chibi's knee height), hands resting on the thighs. Bam's
+//   Info section places the seat; the clip does not include one.
 //
 // Mouse-following (SB-11) is NOT baked in. It is a layer applied after
 // mixer.update(); see src/limits.js for the safe angle ranges.
 
 import * as THREE from 'three';
+import { LID_SCALE } from './character.js';
 
 function quatTrack(bone, times, offsets) {
   const values = [];
@@ -37,8 +38,15 @@ function posTrack(bone, times, offsets) {
   return new THREE.VectorKeyframeTrack(`${bone.name}.position`, times, values);
 }
 
+/** Blink: both lids (lidL / lidR from character.js) stretch down and back up. */
+function blinkTracks(times, closedFlags) {
+  const values = [];
+  for (const closed of closedFlags) values.push(1, closed ? LID_SCALE.closed : LID_SCALE.open, 1);
+  return ['lidL', 'lidR'].map((n) => new THREE.VectorKeyframeTrack(`${n}.scale`, times, values));
+}
+
 /** Build all clips against the bind-pose bones returned by buildCharacter(). */
-export function buildClips(byName, mesh) {
+export function buildClips(byName) {
   const b = byName;
 
   // ---- idle ------------------------------------------------------------------
@@ -54,44 +62,43 @@ export function buildClips(byName, mesh) {
     quatTrack(b.upperLegL, T, [[0, 0, 0], [0, 0, 0.012], [0, 0, 0], [0, 0, -0.012], [0, 0, 0]]),
     quatTrack(b.upperLegR, T, [[0, 0, 0], [0, 0, 0.012], [0, 0, 0], [0, 0, -0.012], [0, 0, 0]]),
     // Two quick blinks at different gaps so the rhythm does not feel robotic.
-    new THREE.NumberKeyframeTrack(
-      `${mesh.name}.morphTargetInfluences[blink]`,
-      [0, 1.4, 1.48, 1.58, 3.2, 3.28, 3.38, 4],
-      [0, 0, 1, 0, 0, 1, 0, 0],
-    ),
+    ...blinkTracks([0, 1.4, 1.48, 1.58, 3.2, 3.28, 3.38, 4], [0, 0, 1, 0, 0, 1, 0, 0]),
   ]);
 
   // ---- wave ------------------------------------------------------------------
-  // The right upper arm swings up and out (z negative is outward for R). The
+  // The right upper arm swings up and mostly forward (z negative is outward
+  // for R, y positive brings it forward): the hand clears the big hair, and
+  // the underarm, which Meshy joined to the body, stretches less. The
   // forearm then stands up and rocks side to side from the elbow.
   const W = [0, 0.35, 0.6, 0.85, 1.1, 1.35, 1.6, 2.2];
-  const armUp = [-0.2, 0, -2.0];
+  const armUp = [0, 1.05, -1.25];
   const wave = new THREE.AnimationClip('wave', 2.2, [
     quatTrack(b.upperArmR, W, [[0, 0, 0], armUp, armUp, armUp, armUp, armUp, armUp, [0, 0, 0]]),
     quatTrack(b.lowerArmR, W, [
-      [0, 0, 0], [0.15, 0, -0.75], [0.15, 0, -0.35], [0.15, 0, -1.05],
-      [0.15, 0, -0.35], [0.15, 0, -1.05], [0.15, 0, -0.75], [0, 0, 0],
+      [0, 0, 0], [0, 0, -0.9], [0, 0, -0.5], [0, 0, -1.2],
+      [0, 0, -0.5], [0, 0, -1.2], [0, 0, -0.9], [0, 0, 0],
     ]),
     quatTrack(b.handR, W, [[0, 0, 0], [0, 0, 0], [0, 0, 0.2], [0, 0, -0.2], [0, 0, 0.2], [0, 0, -0.2], [0, 0, 0], [0, 0, 0]]),
-    quatTrack(b.chest, W, [[0, 0, 0], [0, 0, -0.04], [0, 0, -0.04], [0, 0, -0.04], [0, 0, -0.04], [0, 0, -0.04], [0, 0, -0.04], [0, 0, 0]]),
-    quatTrack(b.head, W, [[0, 0, 0], [0.03, 0, -0.08], [0.03, 0, -0.08], [0.03, 0, -0.08], [0.03, 0, -0.08], [0.03, 0, -0.08], [0.03, 0, -0.06], [0, 0, 0]]),
+    quatTrack(b.chest, W, [[0, 0, 0], [0, 0, 0.04], [0, 0, 0.04], [0, 0, 0.04], [0, 0, 0.04], [0, 0, 0.04], [0, 0, 0.04], [0, 0, 0]]),
+    quatTrack(b.head, W, [[0, 0, 0], [0.03, 0, 0.06], [0.03, 0, 0.06], [0.03, 0, 0.06], [0.03, 0, 0.06], [0.03, 0, 0.06], [0.03, 0, 0.05], [0, 0, 0]]),
   ]);
 
   // ---- sit -------------------------------------------------------------------
-  // Hips drop 0.30 m and the thighs swing forward to horizontal, the shins
-  // hang straight down, and the hands come to rest on the thighs.
+  // Hips drop 0.17 m onto a 0.21 m seat while the thighs swing forward to
+  // horizontal and the shins hang straight down; the hands come to rest on
+  // the thighs. The chibi's legs are short, so the seat is low.
   const S = [0, 0.5, 1.2];
   const sit = new THREE.AnimationClip('sit', 1.2, [
-    posTrack(b.hips, S, [[0, 0, 0], [0, -0.16, -0.02], [0, -0.3, -0.02]]),
-    quatTrack(b.upperLegL, S, [[0, 0, 0], [-0.8, 0, 0], [-1.52, 0, 0.04]]),
-    quatTrack(b.upperLegR, S, [[0, 0, 0], [-0.8, 0, 0], [-1.52, 0, -0.04]]),
+    posTrack(b.hips, S, [[0, 0, 0], [0, -0.08, -0.01], [0, -0.17, -0.02]]),
+    quatTrack(b.upperLegL, S, [[0, 0, 0], [-0.8, 0, 0], [-1.52, 0, 0.05]]),
+    quatTrack(b.upperLegR, S, [[0, 0, 0], [-0.8, 0, 0], [-1.52, 0, -0.05]]),
     quatTrack(b.lowerLegL, S, [[0, 0, 0], [0.8, 0, 0], [1.52, 0, 0]]),
     quatTrack(b.lowerLegR, S, [[0, 0, 0], [0.8, 0, 0], [1.52, 0, 0]]),
     quatTrack(b.spine, S, [[0, 0, 0], [0.04, 0, 0], [0.06, 0, 0]]),
-    quatTrack(b.upperArmL, S, [[0, 0, 0], [-0.25, 0, -0.1], [-0.45, 0, -0.22]]),
-    quatTrack(b.upperArmR, S, [[0, 0, 0], [-0.25, 0, 0.1], [-0.45, 0, 0.22]]),
-    quatTrack(b.lowerArmL, S, [[0, 0, 0], [-0.3, 0, 0], [-0.75, 0, 0]]),
-    quatTrack(b.lowerArmR, S, [[0, 0, 0], [-0.3, 0, 0], [-0.75, 0, 0]]),
+    quatTrack(b.upperArmL, S, [[0, 0, 0], [-0.3, 0, -0.05], [-0.6, 0, -0.1]]),
+    quatTrack(b.upperArmR, S, [[0, 0, 0], [-0.3, 0, 0.05], [-0.6, 0, 0.1]]),
+    quatTrack(b.lowerArmL, S, [[0, 0, 0], [-0.3, 0, 0], [-0.7, 0, 0]]),
+    quatTrack(b.lowerArmR, S, [[0, 0, 0], [-0.3, 0, 0], [-0.7, 0, 0]]),
   ]);
 
   return [idle, wave, sit];

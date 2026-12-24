@@ -11,10 +11,12 @@ import { buildCharacter } from './character.js';
 import { buildClips } from './animations.js';
 
 window.exportCharacter = async () => {
-  const { group, mesh, byName } = buildCharacter();
-  const clips = buildClips(byName, mesh);
+  const { group, mesh, byName } = await buildCharacter();
+  // The region labels were only needed for skin weights; do not ship them.
+  mesh.geometry.deleteAttribute('_label');
+  const clips = buildClips(byName);
   const exporter = new GLTFExporter();
-  const glb = await exporter.parseAsync(group, { binary: true, animations: clips, onlyVisible: false });
+  const glb = await exporter.parseAsync(group, { binary: true, animations: clips, onlyVisible: false, maxTextureSize: 512 });
   const bytes = new Uint8Array(glb);
   let binary = '';
   for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));

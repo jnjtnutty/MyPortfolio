@@ -1,585 +1,625 @@
 // ==============================================================================
-// Pattaraporn — stylized character built in code
+// Pattaraporn — the founder's Meshy chibi model, rigged in three.js
 // ==============================================================================
 //
-// This is a designed vinyl-toy figure, not a realistic likeness. Likeness
-// comes from what the photos show clearly: long dark-brown layered hair that
-// falls past the shoulders with face-framing strands, a soft rounded face,
-// an oversized heather-grey zip hoodie over a black top, loose black
-// trousers and light sneakers. The navy cap is from approved direction B
-// (plain, no logo, per Ada's brief on SB-12).
+// Who made what:
+//   - Meshy (founder's task ca3fbb89-…, "chibi_figure_model") made the body
+//     shape: head, hair, cap, clothes, hands and shoes, as one surface.
+//   - scripts/prepare-mesh.mjs reduced it, flattened the cap logo and painted
+//     the colours (src/assets/chibi-base.glb).
+//   - This file builds everything else in code: the skeleton and skin
+//     weights, and separate eyes that can follow the pointer and blink.
 //
-// How the mesh is organised
-// -------------------------
-// The whole figure is ONE SkinnedMesh with ONE material that uses vertex
-// colours. That gives one draw call for the body (plus one for the ink
-// outline in the preview) and exports cleanly to glTF.
-//
-// Most parts are "rigid": every vertex is weighted 100% to one bone, which
-// behaves exactly like parenting a toy part to a bone. Only two areas blend
-// between bones, because they must bend smoothly:
-//   - the hoodie torso, between hips, spine and chest;
-//   - the long hair, between head and chest, so the hair below the jaw stays
-//     on the back and shoulders when the head turns instead of swinging
-//     through the hoodie.
-//
-// Blinking is a morph target called "blink" (the skill forbids scaling the
-// head). At weight 1 each eye squashes into a short dark line. Separate
-// eyelid meshes were tried first, but the ink outline drew rings around them.
-//
-// Intentionally omitted: ears (covered by hair in every photo), the nose, fingers, pocket seams, the cross-body strap seen in two
-// photos and any logo. See README "Known limits".
+// Shading is smooth MeshStandardMaterial with vertex colours, no outline, as
+// the founder asked. Meshy free-plan output is CC BY 4.0: see README.md.
 
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { createBones } from './rig.js';
-import { PALETTE } from './palette.js';
+import baseUrl from './assets/chibi-base.glb?url';
 
-// ------------------------------------------------------------------------------
-// Head shape
-// ------------------------------------------------------------------------------
-// The head is an ellipsoid in head-bone space whose lower half narrows into
-// a soft chin. Face parts are placed with headSurface() so they sit on the
-// same surface the head mesh uses.
+// Region numbers stored in the `_label` attribute by prepare-mesh.mjs.
+const REGION = { skin: 0, hair: 1, cap: 2, top: 3, pants: 4, light: 5, shoe: 6, lip: 7 };
 
-const HEAD_CENTER = new THREE.Vector3(0, 0.15, 0);
-const HEAD_R = new THREE.Vector3(0.165, 0.185, 0.165);
-const CHIN_TAPER_X = 0.18;
-const CHIN_TAPER_Z = 0.06;
+// ==============================================================================
+// Eyes
+// ==============================================================================
+//
+// Meshy's eyes are shallow dents in the face. They are replaced by:
+//
+//   - an opening cut out of the face mesh around each eye;
+//   - the white of the eye (on the head), a thin shell just under the face;
+//   - an iris (on the eye bone): a small disc on a large sphere centred on
+//     the bone, so turning the bone slides the iris across the white;
+//   - a mask (on the head) laid onto the face surface 0.7 mm above it: skin
+//     colour with an almond opening and the lash line drawn on. It hides the
+//     jagged edge of the cut and never moves;
+//   - a lid (on the head) between eyeball and mask, the shape of the opening.
+//     It is squashed up under the upper lash line when open and stretched
+//     down over the eye to blink (its y scale).
+//
+// Each eye has its own frame, turned outward by EYE_YAW to follow the curve
+// of the face. In that frame +x is toward the ear, +y up, +z out of the face.
+// Sizes come from the source picture: the eye opening is about 10.5 x 7.5 cm
+// and the iris about 6 cm across, its centre nearer the nose than the
+// opening's centre.
 
-function taper(yLocal) {
-  // yLocal is relative to HEAD_CENTER. 0 above the equator, up to 1 at chin.
-  const t = yLocal < 0 ? Math.min(1, -yLocal / HEAD_R.y) : 0;
-  return { x: 1 - CHIN_TAPER_X * t, z: 1 - CHIN_TAPER_Z * t };
-}
+const EYE_RADIUS = 0.15; // eye centre to face: large, so the iris moves nearly flat along it
+const EYE_RECESS = 0.003; // eye centre is EYE_RADIUS + this behind the face surface
+const EYE_YAW = 0.37; // radians outward
+const OPENING = { cx: 0.016, cy: 0.003, hw: 0.052, hh: 0.037 }; // relative to the iris centre
+const CUT_GROW = 0.006; // the hole in the face is this much larger than the opening
+const IRIS_R = 0.029;
+const LID_OPEN = 0.02; // lid y scale when open: a sliver under the lash line
+const LID_CLOSED = 1;
 
-function headGeometry() {
-  const g = new THREE.SphereGeometry(1, 40, 28);
-  const p = g.attributes.position;
-  for (let i = 0; i < p.count; i++) {
-    const y = p.getY(i) * HEAD_R.y;
-    const k = taper(y);
-    p.setXYZ(i, p.getX(i) * HEAD_R.x * k.x, y, p.getZ(i) * HEAD_R.z * k.z);
-  }
-  g.translate(HEAD_CENTER.x, HEAD_CENTER.y, HEAD_CENTER.z);
-  g.computeVertexNormals();
-  return g;
-}
-
-/**
- * Matrix that places a part on the front of the head at (x, y) in head-bone
- * space, `out` metres above the surface, with the part's +Z along the
- * surface normal and its +Y kept roughly upright.
- */
-function headSurface(x, y, out = 0) {
-  const yl = y - HEAD_CENTER.y;
-  const k = taper(yl);
-  const rx = HEAD_R.x * k.x;
-  const rz = HEAD_R.z * k.z;
-  const s = 1 - (x / rx) ** 2 - (yl / HEAD_R.y) ** 2;
-  const z = rz * Math.sqrt(Math.max(0, s));
-  const normal = new THREE.Vector3(x / rx ** 2, yl / HEAD_R.y ** 2, z / rz ** 2).normalize();
-  const xAxis = new THREE.Vector3(0, 1, 0).cross(normal).normalize();
-  const yAxis = normal.clone().cross(xAxis);
-  const m = new THREE.Matrix4().makeBasis(xAxis, yAxis, normal);
-  m.setPosition(new THREE.Vector3(x, y, z).addScaledVector(normal, out));
-  return m;
-}
-
-// ------------------------------------------------------------------------------
-// Small geometry helpers
-// ------------------------------------------------------------------------------
-
-const ellipsoid = (rx, ry, rz, w = 20, h = 14) =>
-  new THREE.SphereGeometry(1, w, h).scale(rx, ry, rz);
-
-const lathe = (profile, segments = 28) =>
-  new THREE.LatheGeometry(profile.map(([r, y]) => new THREE.Vector2(r, y)), segments);
-
-const capsule = (r, len, radial = 16) => new THREE.CapsuleGeometry(r, len, 6, radial);
-
-const at = (g, x, y, z) => g.translate(x, y, z);
+export const EYE_COLORS = {
+  sclera: '#f6f0ec',
+  irisDark: '#2a1a15',
+  iris: '#5b3d31',
+  irisLight: '#8d6b57',
+  pupil: '#1d1311',
+  lash: '#1b1311',
+  skin: '#eab69a', // same as the body's skin region
+};
 
 /**
- * A strand of hair: a flattened tube along a smooth curve whose radius
- * tapers to a point at the tip. `outward` picks the thin direction (the
- * strand lies flat against whatever is behind it).
+ * A rectangular grid in the eye frame's x/y plane, w x h, with UVs mapping
+ * the rectangle to 0..1 so canvas textures can be drawn in meters. `depth`
+ * gives each point its z. `mirror` flips x for the right eye while keeping
+ * the texture's inner/outer sides.
  */
-function strand(points, { width, thickness, outward, segments = 24, radial = 10 }) {
-  const curve = new THREE.CatmullRomCurve3(points.map((p) => new THREE.Vector3(...p)));
-  const out = new THREE.Vector3(...outward).normalize();
-  const positions = [];
-  const indices = [];
-  for (let i = 0; i <= segments; i++) {
-    const u = i / segments;
-    const c = curve.getPointAt(u);
-    const t = curve.getTangentAt(u);
-    const side = new THREE.Vector3().crossVectors(t, out).normalize();
-    const flat = new THREE.Vector3().crossVectors(side, t).normalize();
-    // Full width for most of the length, then taper into a soft point.
-    const taperK = u < 0.65 ? 1 : Math.cos(((u - 0.65) / 0.35) * Math.PI * 0.5);
-    for (let j = 0; j < radial; j++) {
-      const a = (j / radial) * Math.PI * 2;
-      const v = c.clone()
-        .addScaledVector(side, Math.cos(a) * width * taperK)
-        .addScaledVector(flat, Math.sin(a) * thickness * Math.max(taperK, 0.15));
-      positions.push(v.x, v.y, v.z);
+function eyeGrid(w, h, depth, { mirror = false, x0 = -w / 2, y0 = -h / 2, segments = 24 } = {}) {
+  const pos = [];
+  const uv = [];
+  const idx = [];
+  const nx = segments;
+  const ny = Math.max(4, Math.round(segments * (h / w)));
+  for (let j = 0; j <= ny; j++) {
+    for (let i = 0; i <= nx; i++) {
+      const x = x0 + (w * i) / nx;
+      const y = y0 + (h * j) / ny;
+      pos.push(mirror ? -x : x, y, depth(x, y));
+      uv.push(i / nx, j / ny);
     }
   }
-  for (let i = 0; i < segments; i++) {
-    for (let j = 0; j < radial; j++) {
-      const a = i * radial + j;
-      const b = i * radial + ((j + 1) % radial);
-      const c = a + radial;
-      const d = b + radial;
-      indices.push(a, c, b, b, c, d);
+  for (let j = 0; j < ny; j++) {
+    for (let i = 0; i < nx; i++) {
+      const a = j * (nx + 1) + i;
+      const b = a + 1;
+      const c = a + nx + 1;
+      const d = c + 1;
+      if (mirror) idx.push(a, d, b, a, c, d);
+      else idx.push(a, b, d, a, d, c);
     }
   }
-  // Close the top end (hidden in the hair) with a fan so the hull is sealed.
-  const top = positions.length / 3;
-  const c0 = curve.getPointAt(0);
-  positions.push(c0.x, c0.y, c0.z);
-  for (let j = 0; j < radial; j++) indices.push(top, j, (j + 1) % radial);
   const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  g.setIndex(indices);
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx);
   g.computeVertexNormals();
   return g;
 }
+const sphereDepth = (r) => (x, y) => Math.sqrt(Math.max(r * r - x * x - y * y, 0));
 
-/**
- * The long back hair: a thick "U" shell swept down from the crown, open at
- * the front so the face and throat stay clear. Each ring is an arc around
- * the back from -A to +A radians (0 = straight back), with an outer and an
- * inner surface `t` apart. The last ring gets a wavy edge for layered tips.
- */
-function backHair(rings, { samples = 30, wave = 0 } = {}) {
-  const positions = [];
-  const indices = [];
-  const loop = samples * 2; // outer arc then inner arc, as one closed loop
-  rings.forEach((ring, ri) => {
-    const isLast = ri === rings.length - 1;
-    const point = (a, inset) => {
-      const y = ring.y + (isLast ? wave * Math.sin(a * 7) : 0);
-      return [
-        (ring.rx - inset) * Math.sin(a),
-        y,
-        ring.cz - (ring.rz - inset) * Math.cos(a),
-      ];
-    };
-    for (let s = 0; s < samples; s++) {
-      const a = -ring.A + (2 * ring.A * s) / (samples - 1);
-      positions.push(...point(a, 0));
-    }
-    for (let s = samples - 1; s >= 0; s--) {
-      const a = -ring.A + (2 * ring.A * s) / (samples - 1);
-      positions.push(...point(a, ring.t));
-    }
+/** A canvas texture drawn in meters over a w x h patch (origin at the centre, +y up). */
+function patchTexture(w, h, px, draw) {
+  const c = document.createElement('canvas');
+  c.width = px;
+  c.height = Math.round((px * h) / w);
+  const g = c.getContext('2d');
+  const s = c.width / w;
+  g.translate(c.width / 2, c.height / 2);
+  g.scale(s, -s);
+  draw(g);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  // flipY stays at its default (true): the canvas is drawn +y up, and
+  // flipping puts the canvas bottom at v = 0, the patch's lowest y.
+  tex.anisotropy = 4;
+  return tex;
+}
+
+// White of the eye: a static shell on the head, conformed to the face,
+// cut to the opening (plus a margin) by vertex alpha.
+const SCLERA = { w: 0.15, h: 0.11 };
+
+// Iris: a small disc on the eye bone with a darker rim, a lighter lower
+// half, the pupil and two highlights; transparent outside the iris circle.
+const IRIS_PATCH = 2 * IRIS_R + 0.004;
+function irisTexture() {
+  return patchTexture(IRIS_PATCH, IRIS_PATCH, 256, (g) => {
+    const grad = g.createRadialGradient(0, -0.008, 0.004, 0, 0, IRIS_R);
+    grad.addColorStop(0, EYE_COLORS.irisLight);
+    grad.addColorStop(0.55, EYE_COLORS.iris);
+    grad.addColorStop(0.85, EYE_COLORS.irisDark);
+    grad.addColorStop(1, EYE_COLORS.irisDark);
+    g.fillStyle = grad;
+    g.beginPath();
+    g.ellipse(0, 0, IRIS_R * 0.92, IRIS_R, 0, 0, Math.PI * 2);
+    g.fill();
+    g.fillStyle = EYE_COLORS.pupil;
+    g.beginPath();
+    g.ellipse(0, 0.002, 0.0095, 0.0125, 0, 0, Math.PI * 2);
+    g.fill();
+    // Highlights sit toward the upper outer side, as in the picture.
+    g.fillStyle = '#ffffff';
+    g.beginPath();
+    g.arc(0.009, 0.012, 0.0055, 0, Math.PI * 2);
+    g.fill();
+    g.globalAlpha = 0.6;
+    g.beginPath();
+    g.arc(-0.01, -0.012, 0.0022, 0, Math.PI * 2);
+    g.fill();
   });
-  for (let r = 0; r < rings.length - 1; r++) {
-    for (let j = 0; j < loop; j++) {
-      const a = r * loop + j;
-      const b = r * loop + ((j + 1) % loop);
-      const c = a + loop;
-      const d = b + loop;
-      indices.push(a, b, c, b, d, c);
+}
+
+// Mask: skin with the almond opening (transparent, cut by alphaTest) and the
+// lash line.
+const MASK = { w: 0.24, h: 0.13 }; // wide enough to pass the outer lash flick
+function openingPath(g) {
+  const { cx, cy, hw, hh } = OPENING;
+  const inner = [cx - hw, cy - 0.004];
+  const outer = [cx + hw, cy + 0.008];
+  g.beginPath();
+  g.moveTo(...inner);
+  // Upper lid: rises quickly from the inner corner, flatter toward the outer.
+  g.bezierCurveTo(cx - hw * 0.7, cy + hh, cx + hw * 0.55, cy + hh + 0.004, ...outer);
+  // Lower lid: a softer, shallower curve.
+  g.bezierCurveTo(cx + hw * 0.65, cy - hh * 0.95, cx - hw * 0.6, cy - hh, ...inner);
+  g.closePath();
+}
+function maskTexture() {
+  return patchTexture(MASK.w, MASK.h, 512, (g) => {
+    g.fillStyle = EYE_COLORS.skin;
+    g.fillRect(-MASK.w / 2, -MASK.h / 2, MASK.w, MASK.h);
+    const { cx, cy, hw, hh } = OPENING;
+    // Upper lash line: thick, with a flick past the outer corner.
+    g.strokeStyle = EYE_COLORS.lash;
+    g.lineCap = 'round';
+    g.lineJoin = 'round';
+    g.lineWidth = 0.0065;
+    g.beginPath();
+    g.moveTo(cx - hw - 0.002, cy - 0.002);
+    g.bezierCurveTo(cx - hw * 0.7, cy + hh + 0.002, cx + hw * 0.55, cy + hh + 0.006, cx + hw + 0.002, cy + 0.01);
+    g.lineTo(cx + hw + 0.012, cy + 0.02);
+    g.stroke();
+    // Thin, softer lower lash line along the outer third of the opening's
+    // lower edge (the same curve as openingPath, sampled from the outer corner).
+    g.strokeStyle = '#4a342d';
+    g.lineWidth = 0.0013;
+    g.beginPath();
+    const p0 = [cx + hw, cy + 0.008];
+    const p1 = [cx + hw * 0.65, cy - hh * 0.95];
+    const p2 = [cx - hw * 0.6, cy - hh];
+    const p3 = [cx - hw, cy - 0.004];
+    for (let t = 0; t <= 0.4; t += 0.02) {
+      const u = 1 - t;
+      const bx = u * u * u * p0[0] + 3 * u * u * t * p1[0] + 3 * u * t * t * p2[0] + t * t * t * p3[0];
+      const by = u * u * u * p0[1] + 3 * u * u * t * p1[1] + 3 * u * t * t * p2[1] + t * t * t * p3[1];
+      if (t === 0) g.moveTo(bx, by - 0.0006);
+      else g.lineTo(bx, by - 0.0006);
     }
-  }
-  // Seal top and bottom rings with strips between outer[s] and inner[s].
-  const capRing = (r, flip) => {
-    const base = r * loop;
-    for (let s = 0; s < samples - 1; s++) {
-      const o0 = base + s;
-      const o1 = base + s + 1;
-      const i0 = base + loop - 1 - s;
-      const i1 = base + loop - 2 - s;
-      if (flip) indices.push(o0, i0, o1, o1, i0, i1);
-      else indices.push(o0, o1, i0, o1, i1, i0);
-    }
+    g.stroke();
+    // Cut the opening.
+    g.globalCompositeOperation = 'destination-out';
+    openingPath(g);
+    g.fill();
+  });
+}
+
+/** World <-> eye-frame helpers for one side. Frame origin is the eye centre. */
+function eyeFrame(centre, side) {
+  const sign = side === 'L' ? 1 : -1;
+  const rot = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), sign * EYE_YAW);
+  const inv = rot.clone().invert();
+  return {
+    sign,
+    rot,
+    /** World point -> frame coordinates with +x toward the ear on both sides. */
+    toLocal(p) {
+      const v = p.clone().sub(centre).applyQuaternion(inv);
+      v.x *= sign;
+      return v;
+    },
+    /** Frame (x toward the ear) -> world point. */
+    toWorld(x, y, z) {
+      return new THREE.Vector3(x * sign, y, z).applyQuaternion(rot).add(centre);
+    },
   };
-  capRing(0, false);
-  capRing(rings.length - 1, true);
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  g.setIndex(indices);
-  g.computeVertexNormals();
-  return g;
 }
 
-/** Drop triangles whose centroid matches `cut`. Used to open the face. */
-function removeTriangles(geometry, cut) {
-  const g = geometry.index ? geometry : geometry; // always indexed here
-  const p = g.attributes.position;
-  const src = g.index.array;
-  const kept = [];
-  const c = new THREE.Vector3();
-  for (let i = 0; i < src.length; i += 3) {
-    c.set(0, 0, 0);
-    for (let k = 0; k < 3; k++) {
-      c.x += p.getX(src[i + k]) / 3;
-      c.y += p.getY(src[i + k]) / 3;
-      c.z += p.getZ(src[i + k]) / 3;
-    }
-    if (!cut(c)) kept.push(src[i], src[i + 1], src[i + 2]);
+const insideCut = (x, y) => ((x - OPENING.cx) / (OPENING.hw + CUT_GROW)) ** 2 + ((y - OPENING.cy) / (OPENING.hh + CUT_GROW)) ** 2 < 1;
+
+/**
+ * Cut the eye openings out of the face and build the eye parts. `faceZ(side,
+ * x, y)` gives the face surface depth in that eye's frame. Mutates the body
+ * geometry's index.
+ */
+function buildEyes(byName, world, geometry, centres, lidMaterial) {
+  const frames = { L: eyeFrame(centres.L, 'L'), R: eyeFrame(centres.R, 'R') };
+
+  // ---- Face depth in each eye frame, by casting rays at the face -------------
+  // Face triangles = triangles near the eyes with at least two skin corners.
+  // Bang strands in front of the face are hair and do not count; triangles
+  // along the hairline do, so the mask also covers the cut there.
+  const pos = geometry.attributes.position;
+  const label = geometry.attributes._label;
+  const index = geometry.index.array;
+  const isSkin = (v) => Math.round(label.getX(v)) === REGION.skin;
+  const isFaceTri = (vs) => vs.filter(isSkin).length >= 2
+    && vs.every((v) => pos.getY(v) > 0.74 && pos.getY(v) < 0.96 && pos.getZ(v) > 0);
+  const faceTris = [];
+  for (let t = 0; t < index.length; t += 3) {
+    const vs = [index[t], index[t + 1], index[t + 2]];
+    if (isFaceTri(vs)) for (const v of vs) faceTris.push(pos.getX(v), pos.getY(v), pos.getZ(v));
   }
-  g.setIndex(kept);
-  return g;
-}
+  const faceGeo = new THREE.BufferGeometry();
+  faceGeo.setAttribute('position', new THREE.Float32BufferAttribute(faceTris, 3));
+  const face = new THREE.Mesh(faceGeo, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
+  face.updateMatrixWorld(true);
+  const ray = new THREE.Raycaster();
+  const faceZ = (side, x, y) => {
+    const f = frames[side];
+    const from = f.toWorld(x, y, 0.5);
+    const dir = f.toWorld(0, 0, -1).sub(f.toWorld(0, 0, 0)).normalize();
+    ray.set(from, dir);
+    const hit = ray.intersectObject(face, false)[0];
+    return hit ? f.toLocal(hit.point).z : null;
+  };
 
-// ------------------------------------------------------------------------------
-// Assembler: collects parts and merges them into one skinned geometry
-// ------------------------------------------------------------------------------
-
-class Assembler {
-  constructor(byName, bones) {
-    this.byName = byName;
-    this.boneIndex = new Map(bones.map((b, i) => [b.name, i]));
-    this.parts = [];
-  }
-
-  /** Part built in a bone's local space, weighted 100% to that bone. */
-  rigid(geometry, boneName, color, morphTarget = null) {
-    const m = this.byName[boneName].matrixWorld;
-    geometry.applyMatrix4(m);
-    if (morphTarget) morphTarget.applyMatrix4(m);
-    this.world(geometry, color, () => [[boneName, 1]], morphTarget);
-  }
-
-  /** Part built in world space; weightFn(position) -> [[bone, weight], ...]. */
-  world(geometry, color, weightFn, morphTarget = null) {
-    const g = geometry.index ? geometry : mergeIndex(geometry);
-    if (!g.attributes.normal) g.computeVertexNormals();
-    this.parts.push({ g, color: new THREE.Color(color), weightFn, morphTarget });
-  }
-
-  build() {
-    let vertexCount = 0;
-    let indexCount = 0;
-    for (const { g } of this.parts) {
-      vertexCount += g.attributes.position.count;
-      indexCount += g.index.count;
-    }
-    const position = new Float32Array(vertexCount * 3);
-    const normal = new Float32Array(vertexCount * 3);
-    const color = new Float32Array(vertexCount * 3);
-    const skinIndex = new Uint16Array(vertexCount * 4);
-    const skinWeight = new Float32Array(vertexCount * 4);
-    const blink = new Float32Array(vertexCount * 3);
-    const index = new Uint32Array(indexCount);
-
-    let v0 = 0;
-    let i0 = 0;
-    const tmp = new THREE.Vector3();
-    for (const { g, color: c, weightFn, morphTarget } of this.parts) {
-      const p = g.attributes.position;
-      const n = g.attributes.normal;
-      for (let i = 0; i < p.count; i++) {
-        const v = v0 + i;
-        tmp.fromBufferAttribute(p, i);
-        position.set([tmp.x, tmp.y, tmp.z], v * 3);
-        normal.set([n.getX(i), n.getY(i), n.getZ(i)], v * 3);
-        color.set([c.r, c.g, c.b], v * 3);
-        const weights = weightFn(tmp);
-        const total = weights.reduce((s, [, w]) => s + w, 0);
-        weights.slice(0, 4).forEach(([bone, w], k) => {
-          skinIndex[v * 4 + k] = this.boneIndex.get(bone);
-          skinWeight[v * 4 + k] = w / total;
-        });
-        if (morphTarget) {
-          const mp = morphTarget.attributes.position;
-          blink.set([mp.getX(i) - tmp.x, mp.getY(i) - tmp.y, mp.getZ(i) - tmp.z], v * 3);
-        }
+  // ---- Cut the openings --------------------------------------------------------
+  // Only face triangles are cut, so the mask (laid on those same triangles)
+  // always covers the edge of the hole.
+  const keep = [];
+  const local = new THREE.Vector3();
+  for (let t = 0; t < index.length; t += 3) {
+    let cut = false;
+    const vs = [index[t], index[t + 1], index[t + 2]];
+    for (let k = 0; k < 3 && !cut && isFaceTri(vs); k++) {
+      const v = vs[k];
+      local.fromBufferAttribute(pos, v);
+      for (const side of ['L', 'R']) {
+        const l = frames[side].toLocal(local);
+        if (l.z > EYE_RADIUS * 0.8 && insideCut(l.x, l.y)) cut = true;
       }
-      const idx = g.index.array;
-      for (let k = 0; k < idx.length; k++) index[i0 + k] = idx[k] + v0;
-      v0 += p.count;
-      i0 += idx.length;
+    }
+    if (!cut) keep.push(index[t], index[t + 1], index[t + 2]);
+  }
+  geometry.setIndex(keep);
+
+  // ---- Eye parts ---------------------------------------------------------------
+  const scleraMat = new THREE.MeshStandardMaterial({
+    name: 'sclera', color: EYE_COLORS.sclera, vertexColors: true, roughness: 0.35, metalness: 0, alphaTest: 0.5,
+  });
+  const irisMat = new THREE.MeshStandardMaterial({
+    name: 'iris', map: irisTexture(), roughness: 0.3, metalness: 0, alphaTest: 0.5,
+  });
+  const maskMat = new THREE.MeshStandardMaterial({
+    name: 'eyeMask', map: maskTexture(), vertexColors: true, roughness: 0.7, metalness: 0, alphaTest: 0.5,
+  });
+  const lids = {};
+  for (const side of ['L', 'R']) {
+    const mirror = side === 'R';
+    const yaw = frames[side].sign * EYE_YAW;
+
+    // Iris: a disc on a sphere centred on the eye bone, so turning the bone
+    // slides it along that same sphere. Its radius is the largest for which
+    // the sphere stays 0.5 mm under the face everywhere the iris can reach
+    // at the gaze limits (src/limits.js), so it can never poke out.
+    let irisR = EYE_RADIUS + 0.01;
+    for (let x = -0.05; x <= 0.05; x += 0.004) {
+      for (let y = -0.045; y <= 0.045; y += 0.004) {
+        if ((x / 0.05) ** 2 + (y / 0.045) ** 2 > 1) continue;
+        const f = faceZ(side, x, y);
+        if (f !== null) irisR = Math.min(irisR, Math.hypot(f - 0.0005, x, y));
+      }
+    }
+    const irisSphere = sphereDepth(irisR);
+    const iris = new THREE.Mesh(eyeGrid(IRIS_PATCH, IRIS_PATCH, irisSphere, { mirror, segments: 12 }), irisMat);
+    iris.name = `iris${side}`;
+    iris.rotation.y = yaw;
+    byName[`eye${side}`].add(iris);
+
+    // The white of the eye stays on the head: 1.5 mm under the face and
+    // 0.8 mm under the iris sphere. Cut to the opening plus 1 cm, and to the
+    // face, so it never shows past the cheek or through gaps between strands.
+    const scleraDepth = (x, y) => {
+      const f = faceZ(side, x, y); // depth() gets frame x (toward the ear), not the mirrored position
+      const under = irisSphere(x, y) - 0.0008;
+      return f === null ? under - 0.01 : Math.min(f - 0.0015, under);
+    };
+    const scleraGeo = eyeGrid(SCLERA.w, SCLERA.h, scleraDepth, { mirror, x0: OPENING.cx - SCLERA.w / 2, segments: 30 });
+    const sp = scleraGeo.attributes.position;
+    const scleraAlpha = [];
+    for (let i = 0; i < sp.count; i++) {
+      const x = sp.getX(i) * (mirror ? -1 : 1);
+      const y = sp.getY(i);
+      const near = ((x - OPENING.cx) / (OPENING.hw + 0.01)) ** 2 + ((y - OPENING.cy) / (OPENING.hh + 0.01)) ** 2 < 1;
+      scleraAlpha.push(1, 1, 1, near && faceZ(side, x, y) !== null ? 1 : 0);
+    }
+    scleraGeo.setAttribute('color', new THREE.Float32BufferAttribute(scleraAlpha, 4));
+    const sclera = new THREE.Mesh(scleraGeo, scleraMat);
+    sclera.name = `sclera${side}`;
+
+    // Mask and lid hang off the head at the same centre, so gaze never moves them.
+    const socket = new THREE.Object3D();
+    socket.name = `eyeSocket${side}`;
+    socket.position.copy(world[`eye${side}`]).sub(world.head);
+    socket.rotation.y = yaw;
+    byName.head.add(socket);
+    socket.add(sclera);
+
+    // The mask follows the face: each grid point is dropped onto the skin
+    // along the eye's axis and lifted 0.7 mm. Points that miss the skin (under
+    // the hair at the outer edge) take the depth of the nearest point that hit
+    // and are made transparent below.
+    const maskGeo = eyeGrid(MASK.w, MASK.h, () => 0, { mirror, segments: 40 });
+    const mp = maskGeo.attributes.position;
+    const hits = [];
+    for (let i = 0; i < mp.count; i++) {
+      const x = mp.getX(i) * (mirror ? -1 : 1);
+      const z = faceZ(side, x, mp.getY(i));
+      hits.push(z);
+    }
+    for (let i = 0; i < mp.count; i++) {
+      let z = hits[i];
+      if (z === null) {
+        let best = Infinity;
+        for (let j = 0; j < mp.count; j++) {
+          if (hits[j] === null) continue;
+          const d = (mp.getX(i) - mp.getX(j)) ** 2 + (mp.getY(i) - mp.getY(j)) ** 2;
+          if (d < best) { best = d; z = hits[j] - 0.003; }
+        }
+      } else {
+        z += 0.0007;
+      }
+      mp.setZ(i, z);
+    }
+    maskGeo.computeVertexNormals();
+    // Where the ray missed the skin, the mask would hang in front of the
+    // hair: make it fully transparent there (vertex alpha, cut by alphaTest).
+    const maskAlpha = [];
+    for (let i = 0; i < mp.count; i++) maskAlpha.push(1, 1, 1, hits[i] === null ? 0 : 1);
+    maskGeo.setAttribute('color', new THREE.Float32BufferAttribute(maskAlpha, 4));
+    const mask = new THREE.Mesh(maskGeo, maskMat);
+    mask.name = `eyeMask${side}`;
+    socket.add(mask);
+
+    // Lid: covers the opening's bounding box, hung from a pivot 3 mm above
+    // the opening's top so that, squashed (open), it hides under the lash
+    // line. Its depth is the deepest face point in its column minus 1 mm, so
+    // at any squash it stays under the mask, but never below the eyeball.
+    // A dark lash band runs along its lower edge (vertex colours).
+    const lidTop = OPENING.cy + OPENING.hh + 0.003;
+    const lidBottom = OPENING.cy - OPENING.hh - 0.004;
+    const lidX0 = OPENING.cx - OPENING.hw - 0.004;
+    const lidW = 2 * OPENING.hw + 0.008;
+    const columnMin = (x) => {
+      let m = Infinity;
+      for (let y = lidBottom; y <= lidTop; y += 0.004) {
+        const z = faceZ(side, x, y);
+        if (z !== null) m = Math.min(m, z);
+      }
+      return m;
+    };
+    // Closed, the lid must cover the iris wherever it is; it must also stay
+    // under the mask (just above the face) at any squash.
+    const lidDepth = (x, y) => {
+      const m = columnMin(x);
+      return Math.min(m + 0.0003, Math.max(m - 0.0006, irisSphere(x, y + lidTop) + 0.0006));
+    };
+    const lidGeo = eyeGrid(lidW, lidTop - lidBottom, lidDepth, { mirror, x0: lidX0, y0: lidBottom - lidTop, segments: 20 });
+    const lidColors = [];
+    const skin = new THREE.Color(EYE_COLORS.skin);
+    const lash = new THREE.Color(EYE_COLORS.lash);
+    const lp = lidGeo.attributes.position;
+    for (let i = 0; i < lp.count; i++) {
+      const c = lp.getY(i) < lidBottom - lidTop + 0.005 ? lash : skin;
+      lidColors.push(c.r, c.g, c.b);
+    }
+    lidGeo.setAttribute('color', new THREE.Float32BufferAttribute(lidColors, 3));
+    const lid = new THREE.Mesh(lidGeo, lidMaterial);
+    lid.name = `lid${side}`;
+    lid.position.y = lidTop;
+    lid.scale.y = LID_OPEN;
+    socket.add(lid);
+    lids[side] = lid;
+  }
+  faceGeo.dispose();
+  return lids;
+}
+
+// ==============================================================================
+// Skin weights
+// ==============================================================================
+//
+// Each bone is a capsule (segment + radius). A vertex is weighted to the
+// capsules it is nearest to, measured in radii, among the bones its region
+// allows: trousers never follow an arm, the bag never follows a hand, and
+// hair and cap follow the head. Long hair below the chin blends from head to
+// chest, so the ends do not swing through the shoulders when the head turns.
+
+function capsules(world) {
+  const v = (name) => world[name];
+  const offset = (name, dx, dy, dz) => world[name].clone().add(new THREE.Vector3(dx, dy, dz));
+  const list = [
+    ['head', v('head'), offset('head', 0, 0.42, 0), 0.22],
+    ['neck', v('neck'), v('head'), 0.06],
+    ['chest', v('chest'), v('neck'), 0.14],
+    ['spine', v('spine'), v('chest'), 0.14],
+    ['hips', v('hips'), v('spine'), 0.15],
+  ];
+  for (const s of ['L', 'R']) {
+    list.push(
+      [`shoulder${s}`, v(`shoulder${s}`), v(`upperArm${s}`), 0.06],
+      [`upperArm${s}`, v(`upperArm${s}`), v(`lowerArm${s}`), 0.045],
+      [`lowerArm${s}`, v(`lowerArm${s}`), v(`hand${s}`), 0.042],
+      [`hand${s}`, v(`hand${s}`), offset(`hand${s}`, 0, -0.07, 0), 0.045],
+      [`upperLeg${s}`, v(`upperLeg${s}`), v(`lowerLeg${s}`), 0.085],
+      [`lowerLeg${s}`, v(`lowerLeg${s}`), v(`foot${s}`), 0.075],
+      [`foot${s}`, v(`foot${s}`), offset(`foot${s}`, 0, -0.06, 0.08), 0.07],
+    );
+  }
+  return list.map(([name, a, b, r]) => ({ name, a, b, r }));
+}
+
+const TORSO = ['hips', 'spine', 'chest', 'neck'];
+const ARM = ['shoulder', 'upperArm', 'lowerArm', 'hand'];
+const LEG = ['upperLeg', 'lowerLeg', 'foot'];
+
+// Below the armpit the arms hang against the body. Measured on the source
+// picture, the gap between the side of the top and the inside of the sleeve
+// is at |x| = 0.125 m from the hem up to the armpit (0.53 m): outside that
+// line is arm, inside is body.
+const ARM_SPLIT_X = 0.125;
+const ARMPIT_Y = 0.53;
+
+function allowedBones(region, x, y) {
+  const side = (parts, s) => parts.map((p) => p + s);
+  const arms = [...(x > 0.08 ? side(ARM, 'L') : []), ...(x < -0.08 ? side(ARM, 'R') : [])];
+  if ((region === REGION.top || region === REGION.skin) && y < ARMPIT_Y && y > 0.25) {
+    return Math.abs(x) > ARM_SPLIT_X ? arms : TORSO;
+  }
+  const legs = [...(x > -0.03 ? side(LEG, 'L') : []), ...(x < 0.03 ? side(LEG, 'R') : [])];
+  switch (region) {
+    case REGION.pants: return ['hips', 'spine', ...legs];
+    case REGION.shoe: return legs;
+    case REGION.light: return y < 0.12 ? legs : ['hips', 'spine', ...legs]; // soles, bag, cords
+    case REGION.top: return y < 0.25 ? ['hips', ...legs] : [...TORSO, ...arms]; // below 0.25 m: the straps on the trousers
+    default: // skin: neck and hands (fists hang to 0.25 m)
+      return y < 0.25 ? arms : [...TORSO, 'head', ...arms];
+  }
+}
+
+function computeSkinWeights(geometry, bones, world) {
+  const caps = capsules(world);
+  const capByName = Object.fromEntries(caps.map((c) => [c.name, c]));
+  const boneIndex = Object.fromEntries(bones.map((b, i) => [b.name, i]));
+  const pos = geometry.attributes.position;
+  const label = geometry.attributes._label;
+  const skinIndex = new Uint16Array(pos.count * 4);
+  const skinWeight = new Float32Array(pos.count * 4);
+  const p = new THREE.Vector3();
+  const seg = new THREE.Line3();
+  const closest = new THREE.Vector3();
+
+  for (let i = 0; i < pos.count; i++) {
+    p.fromBufferAttribute(pos, i);
+    const region = Math.round(label.getX(i));
+    let weights;
+
+    if (region === REGION.hair || region === REGION.cap || region === REGION.lip || (region === REGION.skin && p.y > 0.66)) {
+      // Head parts. Hair below the chin hands over to the chest.
+      const t = THREE.MathUtils.clamp((p.y - 0.5) / 0.18, 0, 1);
+      weights = t >= 1 ? [['head', 1]] : [['head', t], ['chest', 1 - t]];
+    } else {
+      const scored = allowedBones(region, p.x, p.y).map((name) => {
+        const c = capByName[name];
+        seg.set(c.a, c.b).closestPointToPoint(p, true, closest);
+        return [name, Math.max(closest.distanceTo(p) / c.r, 0.05)];
+      }).sort((a, b) => a[1] - b[1]).slice(0, 3);
+      // Inverse-distance falloff, steep so joints blend only near the joint.
+      // The wide cargo trousers get a softer blend between hips and thighs,
+      // so sitting bends them instead of folding them at the hip line.
+      const power = region === REGION.pants ? 3 : 6;
+      weights = scored.map(([name, s]) => [name, s ** -power]);
     }
 
-    const geometry = new THREE.BufferGeometry();
-    geometry.setAttribute('position', new THREE.BufferAttribute(position, 3));
-    geometry.setAttribute('normal', new THREE.BufferAttribute(normal, 3));
-    geometry.setAttribute('color', new THREE.BufferAttribute(color, 3));
-    geometry.setAttribute('skinIndex', new THREE.BufferAttribute(skinIndex, 4));
-    geometry.setAttribute('skinWeight', new THREE.BufferAttribute(skinWeight, 4));
-    const blinkAttr = new THREE.BufferAttribute(blink, 3);
-    blinkAttr.name = 'blink';
-    geometry.morphAttributes.position = [blinkAttr];
-    geometry.morphTargetsRelative = true;
-    geometry.setIndex(new THREE.BufferAttribute(index, 1));
-    geometry.computeBoundingBox();
-    geometry.computeBoundingSphere();
-    return geometry;
+    let total = weights.reduce((a, [, w]) => a + w, 0);
+    weights = weights.map(([n, w]) => [n, w / total]).filter(([, w]) => w > 0.04);
+    total = weights.reduce((a, [, w]) => a + w, 0);
+    weights.forEach(([name, w], k) => {
+      skinIndex[i * 4 + k] = boneIndex[name];
+      skinWeight[i * 4 + k] = w / total;
+    });
   }
+  geometry.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(skinIndex, 4));
+  geometry.setAttribute('skinWeight', new THREE.Float32BufferAttribute(skinWeight, 4));
 }
 
-function mergeIndex(g) {
-  const count = g.attributes.position.count;
-  g.setIndex([...Array(count).keys()]);
-  return g;
-}
+// ==============================================================================
+// Free the hands
+// ==============================================================================
+//
+// Meshy fused the hands and forearms to the trousers and the bag wherever
+// they touched. Those bridging triangles stretch into long ribbons when the
+// hands move (wave, sit), so below 0.48 m (the elbow) a triangle whose corners disagree
+// about following an arm (one mostly arm, another mostly not) is removed.
+// The gaps face the body and are hidden in the rest pose. Higher up, the
+// inside of the upper arm stays joined to the side of the body: removing
+// those triangles left visible notches at rest, so the wave raises the arm
+// mostly forward to keep that underarm stretch small.
 
-// ------------------------------------------------------------------------------
-// Skin weights for the blended areas
-// ------------------------------------------------------------------------------
+const HAND_FREE_Y = 0.48;
 
-// Bone heights in the bind pose (world y).
-const Y = { hips: 0.76, spine: 0.86, chest: 0.98 };
-
-function torsoWeights(p) {
-  if (p.y <= Y.hips) return [['hips', 1]];
-  if (p.y <= Y.spine) {
-    const t = (p.y - Y.hips) / (Y.spine - Y.hips);
-    return [['hips', 1 - t], ['spine', t]];
+function freeHands(geometry, bones) {
+  const armBones = new Set(bones.map((b, i) => (/^(upperArm|lowerArm|hand)/.test(b.name) ? i : -1)).filter((i) => i >= 0));
+  const idx = geometry.attributes.skinIndex;
+  const wgt = geometry.attributes.skinWeight;
+  const pos = geometry.attributes.position;
+  const armWeight = (v) => {
+    let w = 0;
+    for (let k = 0; k < 4; k++) if (armBones.has(idx.getComponent(v, k))) w += wgt.getComponent(v, k);
+    return w;
+  };
+  const index = geometry.index.array;
+  const keep = [];
+  for (let t = 0; t < index.length; t += 3) {
+    const vs = [index[t], index[t + 1], index[t + 2]];
+    const ws = vs.map(armWeight);
+    const top = Math.max(...vs.map((v) => pos.getY(v)));
+    if (top < HAND_FREE_Y && Math.max(...ws) > 0.7 && Math.min(...ws) < 0.3) continue;
+    keep.push(...vs);
   }
-  if (p.y <= Y.chest) {
-    const t = (p.y - Y.spine) / (Y.chest - Y.spine);
-    return [['spine', 1 - t], ['chest', t]];
-  }
-  return [['chest', 1]];
+  geometry.setIndex(keep);
 }
-
-// Hair above the jaw follows the head; hair below the collar stays on the
-// chest. In between it blends, so turning the head twists the hair gently.
-const HAIR_HEAD_Y = 1.22;
-const HAIR_CHEST_Y = 1.1;
-function hairWeights(p) {
-  if (p.y >= HAIR_HEAD_Y) return [['head', 1]];
-  if (p.y <= HAIR_CHEST_Y) return [['chest', 1]];
-  const t = (p.y - HAIR_CHEST_Y) / (HAIR_HEAD_Y - HAIR_CHEST_Y);
-  const s = t * t * (3 - 2 * t);
-  return [['head', s], ['chest', 1 - s]];
-}
-
-// ------------------------------------------------------------------------------
-// Torso shape, shared by the hoodie and the parts that sit on its front
-// ------------------------------------------------------------------------------
-
-// [radius, y] for the oversized hoodie; depth is TORSO_DEPTH x radius.
-const TORSO_PROFILE = [
-  [0.168, 0.668], [0.182, 0.7], [0.18, 0.8], [0.17, 0.9], [0.165, 0.98],
-  [0.16, 1.04], [0.14, 1.08], [0.1, 1.11], [0.055, 1.13], [0.0, 1.14],
-];
-const TORSO_DEPTH = 0.75;
-
-function torsoRadius(y) {
-  for (let i = 0; i < TORSO_PROFILE.length - 1; i++) {
-    const [r0, y0] = TORSO_PROFILE[i];
-    const [r1, y1] = TORSO_PROFILE[i + 1];
-    if (y >= y0 && y <= y1) return r0 + ((r1 - r0) * (y - y0)) / (y1 - y0);
-  }
-  return 0;
-}
-const torsoFrontZ = (y) => torsoRadius(y) * TORSO_DEPTH;
 
 // ==============================================================================
 // Build
 // ==============================================================================
 
-export function buildCharacter() {
-  const { root, bones, byName } = createBones();
-  const A = new Assembler(byName, bones);
-  const C = PALETTE;
+/**
+ * Load the prepared mesh, rig it and add the eyes. Returns
+ * { group, mesh, bones, byName, lids }. The region attribute `_label` is
+ * still on mesh.geometry; export-page.js removes it before export.
+ */
+export async function buildCharacter() {
+  const gltf = await new GLTFLoader().loadAsync(baseUrl);
+  let source;
+  gltf.scene.traverse((o) => { if (o.isMesh) source = o; });
+  const geometry = source.geometry;
+  const { eyeSockets } = gltf.scene.userData;
 
-  // ---- Head ------------------------------------------------------------------
-  A.rigid(headGeometry(), 'head', C.skin);
-  A.rigid(at(new THREE.CylinderGeometry(0.048, 0.05, 0.17, 16), 0, 0.03, 0), 'neck', C.skin);
+  // Eye centres: the iris centres found on the picture, made symmetric,
+  // then pushed back along the outward-turned eye axis by the shell radius
+  // plus the recess.
+  const ex = (eyeSockets.eyeL[0] - eyeSockets.eyeR[0]) / 2;
+  const ey = (eyeSockets.eyeL[1] + eyeSockets.eyeR[1]) / 2;
+  const ez = (eyeSockets.eyeL[2] + eyeSockets.eyeR[2]) / 2 - EYE_RECESS;
+  const back = EYE_RADIUS;
+  const eyeCentre = (sx) => [sx * (ex - back * Math.sin(EYE_YAW)), ey, ez - back * Math.cos(EYE_YAW)];
 
-  // No nose: on this vinyl-toy face a nose bump picked up an ink ring from
-  // the outline pass and read as a smudge. Profile comes from cap and hair.
+  const { root, bones, byName, world } = createBones({ eyeL: eyeCentre(1), eyeR: eyeCentre(-1) });
 
-  // Mouth: a short, slightly upturned line — calm, closed smile as in the photos.
-  {
-    const arc = new THREE.TorusGeometry(0.03, 0.0035, 6, 16, Math.PI * 0.32);
-    arc.rotateZ(Math.PI * 1.34); // centre the arc on the bottom so it curves up
-    arc.translate(0, 0.03, 0);
-    A.rigid(arc.applyMatrix4(headSurface(0, 0.055, 0.001)), 'head', C.lips);
-  }
-
-  // Brows: thin, gently arched, dark brown.
-  for (const side of [1, -1]) {
-    const brow = capsule(0.003, 0.03, 8).rotateZ(Math.PI / 2 + side * 0.12);
-    A.rigid(brow.applyMatrix4(headSurface(side * 0.064, 0.168, 0.001)), 'head', C.hair);
-  }
-
-  // Eyes: dark vinyl-toy ovals with one highlight, on the eye bones so the
-  // look-at layer can move them. Built on the head surface, then moved into
-  // the eye bone's space.
-  for (const [side, bone] of [[1, 'eyeL'], [-1, 'eyeR']]) {
-    const onFace = headSurface(side * 0.062, 0.13, 0.004);
-    // Eye bone is at (±0.062, 0.13, 0.06) in head space with no rotation.
-    const toEye = new THREE.Matrix4().makeTranslation(-side * 0.062, -0.13, -0.06);
-    const place = (g) => g.applyMatrix4(onFace).applyMatrix4(toEye);
-    const eye = () => ellipsoid(0.021, 0.029, 0.008, 18, 12);
-    const shine = () => at(ellipsoid(0.0065, 0.0075, 0.004, 10, 8), 0.007, 0.011, 0.006);
-    // "blink" morph: the eye squashes into a short dark line a little below
-    // its centre, and the highlight shrinks back inside the eye.
-    A.rigid(place(eye()), bone, C.eye, place(eye().scale(1, 0.12, 1).translate(0, -0.008, 0)));
-    A.rigid(place(shine()), bone, C.eyeHighlight, place(at(shine().scale(0.05, 0.05, 0.05), 0, -0.006, -0.006)));
-  }
-
-
-  // ---- Cap (navy, plain, no logo) --------------------------------------------
-  {
-    // Slightly deeper than a hemisphere so the band comes down to the brows.
-    const crown = new THREE.SphereGeometry(1, 36, 13, 0, Math.PI * 2, 0, Math.PI * 0.56);
-    crown.scale(0.19, 0.14, 0.197).translate(0, 0.229, -0.004);
-    A.rigid(crown, 'head', C.cap);
-    A.rigid(at(ellipsoid(0.014, 0.008, 0.014, 10, 6), 0, 0.367, -0.004), 'head', C.cap); // top button
-
-    // Brim: a half-ellipse plate that starts inside the crown, arches down
-    // strongly at the sides (that arch is what reads as "cap" from the
-    // front) and tips down a little at the front without covering the eyes.
-    const shape = new THREE.Shape();
-    shape.moveTo(-0.155, 0);
-    shape.absellipse(0, 0, 0.155, 0.2, Math.PI, 0, true);
-    shape.lineTo(-0.155, 0);
-    const brim = new THREE.ExtrudeGeometry(shape, {
-      depth: 0.01, bevelEnabled: true, bevelThickness: 0.005, bevelSize: 0.005, bevelSegments: 2, curveSegments: 28,
-    });
-    brim.rotateX(Math.PI / 2);
-    const bp = brim.attributes.position;
-    for (let i = 0; i < bp.count; i++) bp.setY(i, bp.getY(i) - 1.6 * bp.getX(i) ** 2);
-    brim.computeVertexNormals();
-    brim.rotateX(0.08).translate(0, 0.212, 0.095);
-    A.rigid(brim, 'head', C.cap);
-  }
-
-  // ---- Hair ------------------------------------------------------------------
-  // Hair under the cap: the upper part of a slightly larger head shell, with
-  // the face cut out. Only the sides and back show below the cap.
-  {
-    const theta = Math.PI * 0.62;
-    const shell = new THREE.SphereGeometry(1, 36, 18, 0, Math.PI * 2, 0, theta);
-    shell.scale(HEAD_R.x * 1.07, HEAD_R.y * 1.05, HEAD_R.z * 1.08).translate(0, HEAD_CENTER.y + 0.005, -0.008);
-    removeTriangles(shell, (c) => c.z > 0.03 && c.y < 0.3 && Math.abs(c.x) < 0.128);
-    shell.computeVertexNormals();
-    A.world(shell.translate(0, 1.18, 0), C.hair, () => [['head', 1]]);
-  }
-
-  // Long back hair, world space, blended head -> chest (see hairWeights).
-  A.world(
-    backHair(
-      [
-        { y: 1.42, cz: -0.01, rx: 0.176, rz: 0.18, A: Math.PI * 0.7, t: 0.045 },
-        { y: 1.3, cz: -0.01, rx: 0.186, rz: 0.19, A: Math.PI * 0.66, t: 0.045 },
-        { y: 1.2, cz: -0.025, rx: 0.178, rz: 0.175, A: Math.PI * 0.6, t: 0.04 },
-        { y: 1.12, cz: -0.04, rx: 0.172, rz: 0.168, A: Math.PI * 0.45, t: 0.035 },
-        { y: 1.04, cz: -0.04, rx: 0.176, rz: 0.172, A: Math.PI * 0.42, t: 0.035 },
-        { y: 0.97, cz: -0.04, rx: 0.172, rz: 0.168, A: Math.PI * 0.36, t: 0.03 },
-      ],
-      { wave: 0.014 },
-    ),
-    C.hair,
-    hairWeights,
-  );
-
-  // Face-framing strands: from the temples, past the cheeks, in front of the
-  // shoulders, ending on the upper chest — the most recognisable hair shape
-  // in the close front photo.
-  for (const s of [1, -1]) {
-    A.world(
-      strand(
-        [
-          [s * 0.128, 1.42, 0.1],
-          [s * 0.152, 1.3, 0.088],
-          [s * 0.158, 1.19, 0.075],
-          [s * 0.152, 1.09, 0.1],
-          [s * 0.142, 0.99, 0.128],
-        ],
-        { width: 0.03, thickness: 0.012, outward: [s, 0, 0.6] },
-      ),
-      C.hair,
-      hairWeights,
-    );
-    // A second, shorter layer behind it gives the layered look.
-    A.world(
-      strand(
-        [
-          [s * 0.15, 1.4, 0.06],
-          [s * 0.172, 1.28, 0.045],
-          [s * 0.172, 1.17, 0.035],
-          [s * 0.165, 1.08, 0.04],
-        ],
-        { width: 0.032, thickness: 0.014, outward: [s, 0, 0.3] },
-      ),
-      C.hair,
-      hairWeights,
-    );
-    // No bangs: under the brim they only showed as stray lines.
-  }
-
-  // ---- Hoodie ----------------------------------------------------------------
-  {
-    const torso = lathe(TORSO_PROFILE, 36).scale(1, 1, TORSO_DEPTH);
-    A.world(torso, C.hoodie, torsoWeights);
-
-    const hem = new THREE.TorusGeometry(0.174, 0.017, 8, 36).rotateX(Math.PI / 2).scale(1, 1, TORSO_DEPTH);
-    A.world(at(hem, 0, 0.678, 0), C.hoodieRib, () => [['hips', 1]]);
-
-    // Zip line up the centre front. The black top under the open zip was
-    // tried as a patch at the neck but read as a dark blob, so it is left out.
-    const zipPoints = [];
-    for (let y = 0.67; y <= 1.09; y += 0.03) zipPoints.push(new THREE.Vector3(0, y, torsoFrontZ(y) + 0.002));
-    const zip = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(zipPoints), 16, 0.0045, 6);
-    A.world(zip, C.zip, torsoWeights);
-
-    // Hood, down: a soft roll around the back of the neck and a flat lump on
-    // the upper back. Both sit inside the long hair.
-    const arc = Math.PI * 1.0;
-    const roll = new THREE.TorusGeometry(0.095, 0.036, 10, 28, arc);
-    roll.rotateZ(-Math.PI / 2 - arc / 2).rotateX(Math.PI / 2).scale(1, 1, 0.85);
-    A.world(at(roll, 0, 1.115, -0.012), C.hoodie, () => [['chest', 1]]);
-    // Round off the two open ends of the roll.
-    for (const a of [-Math.PI / 2 - arc / 2, -Math.PI / 2 + arc / 2]) {
-      const end = ellipsoid(0.036, 0.036, 0.036, 12, 8);
-      A.world(at(end, 0.095 * Math.cos(a), 1.115, 0.095 * Math.sin(a) * 0.85 - 0.012), C.hoodie, () => [['chest', 1]]);
-    }
-    A.world(at(ellipsoid(0.1, 0.075, 0.03), 0, 1.03, -0.122), C.hoodie, () => [['chest', 1]]);
-  }
-
-  // Sleeves and hands, per side.
-  for (const s of ['L', 'R']) {
-    A.rigid(at(ellipsoid(0.064, 0.064, 0.062), 0, -0.01, 0), `upperArm${s}`, C.hoodie);
-    A.rigid(at(capsule(0.058, 0.17), 0, -0.12, 0), `upperArm${s}`, C.hoodie);
-    A.rigid(at(capsule(0.054, 0.15), 0, -0.095, 0), `lowerArm${s}`, C.hoodie);
-    A.rigid(at(new THREE.CylinderGeometry(0.043, 0.045, 0.032, 16), 0, -0.198, 0), `lowerArm${s}`, C.hoodieRib);
-    A.rigid(at(ellipsoid(0.033, 0.05, 0.024), 0, -0.045, 0), `hand${s}`, C.skin);
-    const thumb = ellipsoid(0.011, 0.022, 0.011, 10, 8).rotateX(-0.5);
-    A.rigid(at(thumb, 0, -0.03, 0.024), `hand${s}`, C.skin);
-  }
-
-  // ---- Trousers and shoes ----------------------------------------------------
-  A.rigid(at(ellipsoid(0.165, 0.1, 0.122), 0, -0.035, 0), 'hips', C.trousers);
-  for (const s of ['L', 'R']) {
-    A.rigid(at(capsule(0.09, 0.25), 0, -0.15, 0), `upperLeg${s}`, C.trousers);
-    // Loose, wide leg that flares a little toward the ankle.
-    A.rigid(
-      lathe([[0, -0.29], [0.099, -0.29], [0.099, -0.27], [0.091, -0.15], [0.088, 0], [0.08, 0.035], [0, 0.035]], 24),
-      `lowerLeg${s}`,
-      C.trousers,
-    );
-    A.rigid(at(ellipsoid(0.052, 0.046, 0.104), 0, -0.035, 0.035), `foot${s}`, C.shoe);
-    A.rigid(at(ellipsoid(0.057, 0.016, 0.112), 0, -0.064, 0.035), `foot${s}`, C.sole);
-  }
-
-  // ---- Assemble ----------------------------------------------------------------
-  const geometry = A.build();
-  const material = new THREE.MeshStandardMaterial({
-    name: 'character',
-    vertexColors: true,
-    roughness: 0.85,
-    metalness: 0,
-  });
+  computeSkinWeights(geometry, bones, world);
+  freeHands(geometry, bones);
+  // Double-sided, so the gaps left by freeHands() and any thin fold show
+  // cloth, not the background.
+  const material = new THREE.MeshStandardMaterial({ name: 'body', vertexColors: true, roughness: 0.7, metalness: 0, side: THREE.DoubleSide });
   const mesh = new THREE.SkinnedMesh(geometry, material);
   mesh.name = 'body';
-  mesh.morphTargetDictionary = { blink: 0 };
-  mesh.morphTargetInfluences = [0];
+  mesh.add(root);
+  mesh.bind(new THREE.Skeleton(bones));
+  mesh.frustumCulled = false; // the sit clip moves the body well outside its bind-pose bounds
+
+  const lidMaterial = new THREE.MeshStandardMaterial({ name: 'lid', vertexColors: true, roughness: 0.7, metalness: 0 });
+  const lids = buildEyes(byName, world, geometry, { L: world.eyeL, R: world.eyeR }, lidMaterial);
 
   const group = new THREE.Group();
-  group.name = 'Pattaraporn';
-  group.add(root);
+  group.name = 'pattaraporn';
   group.add(mesh);
-  group.updateMatrixWorld(true);
-  mesh.bind(new THREE.Skeleton(bones));
-  return { group, mesh, bones, byName };
+  return { group, mesh, bones, byName, lids };
 }
+
+export const LID_SCALE = { open: LID_OPEN, closed: LID_CLOSED };

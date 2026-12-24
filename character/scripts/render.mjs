@@ -21,6 +21,7 @@ import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { createServer } from 'vite';
 import puppeteer from 'puppeteer';
+import { LOOK_LIMITS } from '../src/limits.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const out = path.join(root, 'renders');
@@ -80,23 +81,23 @@ try {
   const views = [
     [await shot(body, f('front.png'), { view: 'front' }), 'Front'],
     [await shot(body, f('tq.png'), { view: 'threeQuarter' }), 'Three-quarter'],
-    [await shot(body, f('side.png'), { view: 'side' }), 'Side (profile is inferred: no side photo)'],
+    [await shot(body, f('side.png'), { view: 'side' }), 'Side'],
     [await shot(body, f('back.png'), { view: 'back' }), 'Back'],
   ];
-  await sheet(path.join(out, 'views.png'), views, 4, 400, 600, 'Bind pose (relaxed A-pose), compressed GLB, toon pass');
+  await sheet(path.join(out, 'views.png'), views, 4, 400, 600, 'Bind pose, compressed GLB, smooth shading (no outline)');
 
   const face = await openPreview('?capture', 700, 700);
   const faces = [
     [await shot(face, f('face.png'), { view: 'face' }), 'Face, front'],
     [await shot(face, f('face-tq.png'), { view: 'faceThreeQuarter' }), 'Face, three-quarter'],
-    [await shot(face, f('face-side.png'), { view: 'faceSide' }), 'Face, side (inferred)'],
+    [await shot(face, f('face-side.png'), { view: 'faceSide' }), 'Face, side'],
   ];
-  // A closed-eye frame, so the blink morph is visible.
+  // A closed-eye frame, so the blink lids are visible.
   faces.push([await shot(face, f('face-blink.png'), { view: 'face', clip: 'idle', t: 1.48 }), 'Blink (idle, 1.48 s)']);
   await sheet(path.join(out, 'face.png'), faces, 4, 420, 420, 'Face close-ups');
 
   // ---- Look limits (from src/limits.js) ---------------------------------------
-  const L = { eyes: { yaw: 0.18, pitch: 0.12 }, head: { yaw: 0.5, pitch: 0.28 }, chest: { yaw: 0.15, pitch: 0.06 } };
+  const L = LOOK_LIMITS;
   const look = (sy, sp) => ({
     eyes: { yaw: sy * L.eyes.yaw, pitch: sp * L.eyes.pitch },
     head: { yaw: sy * L.head.yaw, pitch: sp * L.head.pitch },
@@ -110,7 +111,7 @@ try {
     limits.push([await shot(face, f(`lim-${key}-front.png`), { view: 'faceThreeQuarter', look: look(sy, sp) }), `${name}, three-quarter`]);
     limits.push([await shot(face, f(`lim-${key}-back.png`), { view: 'faceBack', look: look(sy, sp) }), `${name}, back`]);
   }
-  // Corners: turned AND tilted at once is where hair and hood meet.
+  // Corners: turned AND tilted at once is where hair meets the shoulders.
   limits.push([await shot(face, f('lim-corner-a.png'), { view: 'faceSide', look: look(1, 1) }), 'Turn left + down, side']);
   limits.push([await shot(face, f('lim-corner-b.png'), { view: 'faceSide', turn: Math.PI, look: look(-1, 1) }), 'Turn right + down, other side']);
   await sheet(path.join(out, 'limits.png'), limits, 4, 360, 360, 'Head, eyes and chest at the look limits (src/limits.js)');
