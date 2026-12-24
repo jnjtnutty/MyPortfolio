@@ -41,3 +41,31 @@ footer { padding: var(--space) var(--gutter); font-size: .875rem; }
   .info { grid-template-columns: 1fr; }
   .info div { grid-column: 1; }
 }
+
+.hero {
+  position: relative;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+  gap: var(--space);
+  padding-bottom: 4rem;
+}
+
+/* The canvas can fill this same frame over the fallback when it is ready. */
+.character-stage { position: relative; height: min(78svh, 720px); }
+.character-stage img { object-fit: contain; }
+.scroll-cue {
+  position: absolute;
+  left: var(--gutter);
+  bottom: .5rem;
+  font-size: .75rem;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
+
+@media (max-width: 760px) {
+  .hero {
+    grid-template-columns: minmax(0, 1fr);
+    align-content: center;
+    padding-top: .5rem;
+  }
+  .character-stage { order: -1; height: 50svh; }
+}
