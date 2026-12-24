@@ -44,6 +44,11 @@ try {
     await mkdir(path.dirname(rawPath), { recursive: true });
     await writeFile(rawPath, Buffer.from(base64, 'base64'));
   }
+  // The eye openings fitted to Meshy's painted eyes (src/character.js).
+  const openings = await page.evaluate(() => window.eyeOpenings);
+  for (const [side, o] of Object.entries(openings ?? {})) {
+    console.log(`eye ${side}: ${o.fitted ? 'fitted' : 'default'} cx ${o.cx.toFixed(4)} cy ${o.cy.toFixed(4)} hw ${o.hw.toFixed(4)} hh ${o.hh.toFixed(4)}`);
+  }
 } finally {
   await browser.close();
   await server.close();

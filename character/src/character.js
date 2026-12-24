@@ -50,7 +50,13 @@ const REGION = { skin: 0, hair: 1, cap: 2, top: 3, pants: 4, light: 5, shoe: 6, 
 const EYE_RADIUS = 0.15; // eye centre to face: large, so the iris moves nearly flat along it
 const EYE_RECESS = 0.003; // eye centre is EYE_RADIUS + this behind the face surface
 const EYE_YAW = 0.37; // radians outward
-const OPENING = { cx: 0.016, cy: 0.003, hw: 0.052, hh: 0.037 }; // relative to the iris centre
+// The opening matches the eye Meshy painted on the face, measured on a front
+// render of the original 2 M-triangle model (9.3 x 6.1 cm in the eye frame,
+// centre 1 cm toward the ear), kept 1 mm inside its black outline so the
+// painted outline and lashes, copied onto the mask, frame the new eye.
+// This is the starting guess; buildEyes() measures each painted eye on the
+// face texture and fits each opening to it (Meshy's two eyes differ a little).
+const OPENING = { cx: 0.0095, cy: 0.0025, hw: 0.0455, hh: 0.0295 }; // relative to the iris centre
 const CUT_GROW = 0.006; // the hole in the face is this much larger than the opening
 const IRIS_R = 0.029;
 const LID_OPEN = 0.02; // lid y scale when open: a sliver under the lash line
@@ -157,136 +163,67 @@ function irisTexture() {
   });
 }
 
-// Mask: skin with the almond opening (transparent, cut by alphaTest) and the
-// lash line.
-const MASK = { w: 0.24, h: 0.13 }; // wide enough to pass the outer lash flick
-function openingPath(g) {
-  const { cx, cy, hw, hh } = OPENING;
-  const inner = [cx - hw, cy - 0.004];
-  const outer = [cx + hw, cy + 0.008];
+// Mask: a copy of Meshy's face texture around the eye (painted outline,
+// lashes, lid crease and skin), with the opening cut out (transparent, cut by
+// alphaTest). Big enough to cover the cut in the face plus Meshy's lash
+// flicks.
+const MASK = { w: 0.16, h: 0.11 };
+function openingPath(g, opening) {
+  const { cx, cy, hw, hh } = opening;
+  // Meshy's eye: the inner corner sits lower than the outer one, the upper
+  // lid is a high round arch, the lower lid a slightly flatter curve.
+  const inner = [cx - hw, cy - 0.008];
+  const outer = [cx + hw, cy + 0.004];
   g.beginPath();
   g.moveTo(...inner);
-  // Upper lid: rises quickly from the inner corner, flatter toward the outer.
-  g.bezierCurveTo(cx - hw * 0.7, cy + hh, cx + hw * 0.55, cy + hh + 0.004, ...outer);
-  // Lower lid: a softer, shallower curve.
-  g.bezierCurveTo(cx + hw * 0.65, cy - hh * 0.95, cx - hw * 0.6, cy - hh, ...inner);
+  g.bezierCurveTo(cx - hw * 0.8, cy + hh * 1.3, cx + hw * 0.6, cy + hh * 1.3, ...outer);
+  g.bezierCurveTo(cx + hw * 0.75, cy - hh * 1.3, cx - hw * 0.6, cy - hh * 1.3, ...inner);
   g.closePath();
 }
-// The skin under the lashes is copied from the body texture: `skinAt(x, y)`
+// The mask's colours are copied from the body texture: `colorAt(x, y)`
 // returns the face's texture colour [r, g, b] (0..255) at that point of the
-// eye frame, or null off the face. It is sampled on a coarse grid (one ray
-// per sample) and scaled up smoothly; the face texture itself is only about
-// 600 px per metre, so a finer grid would add nothing.
-const MASK_SKIN_PX = 160;
-function maskTexture(skinAt) {
-  const sw = MASK_SKIN_PX;
+// eye frame, or null off the face. One ray per sample; MASK_PX samples
+// across 16 cm is about 1,600 per metre, finer than the face texture itself,
+// so Meshy's painted outline stays crisp.
+const MASK_PX = 256;
+function maskTexture(colorAt, opening) {
+  const sw = MASK_PX;
   const sh = Math.round((sw * MASK.h) / MASK.w);
-  const small = document.createElement('canvas');
-  small.width = sw;
-  small.height = sh;
-  const sg = small.getContext('2d');
-  const data = sg.createImageData(sw, sh);
+  const canvas = document.createElement('canvas');
+  canvas.width = sw;
+  canvas.height = sh;
+  const g = canvas.getContext('2d');
+  const data = g.createImageData(sw, sh);
   // Canvas pixels are sRGB, so read the hex directly (THREE.Color would linearize it).
   const fallback = [1, 3, 5].map((o) => parseInt(EYE_COLORS.skin.slice(o, o + 2), 16));
-  // Meshy painted its own eyes (whites and lashes) a little larger than the
-  // opening, so near the opening only skin-looking samples are kept: warm,
-  // mid-bright and clearly redder than blue. The rest are refilled from the
-  // skin around them, a sample per pass, so no painted white or lash
-  // shows around the new eye.
-  const cells = new Array(sw * sh);
-  const isSkinLike = ([r, g, b]) => {
-    const l = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
-    return l > 0.45 && l < 0.93 && r - b > 30 && r >= g;
-  };
   for (let j = 0; j < sh; j++) {
     for (let i = 0; i < sw; i++) {
       const x = -MASK.w / 2 + ((i + 0.5) / sw) * MASK.w;
       const y = MASK.h / 2 - ((j + 0.5) / sh) * MASK.h; // canvas rows run down, +y is up
-      const c = skinAt(x, y);
-      const nearEye = ((x - OPENING.cx) / (OPENING.hw + 0.025)) ** 2 + ((y - OPENING.cy) / (OPENING.hh + 0.02)) ** 2 < 1;
-      cells[j * sw + i] = c && (!nearEye || isSkinLike(c)) ? c : null;
+      const c = colorAt(x, y) ?? fallback; // misses are made transparent by vertex alpha
+      // Meshy painted the eye whites a little past the fitted opening, in
+      // the corners. Copied onto the mask they would stay on the face when
+      // the lid closes, so near-white pixels inside the lid's box are cut
+      // too: the real white shows through them open, the lid covers them shut.
+      const { cx, cy, hw, hh } = opening;
+      const inLidBox = Math.abs(x - cx) < hw + 0.004 && y < cy + hh + 0.003 && y > cy - hh - 0.004;
+      const max = Math.max(c[0], c[1], c[2]), min = Math.min(c[0], c[1], c[2]);
+      const paintedWhite = min > 190 && max - min < 30;
+      data.data.set([c[0], c[1], c[2], inLidBox && paintedWhite ? 0 : 255], (j * sw + i) * 4);
     }
   }
-  const refilled = [];
-  for (let pass = 0; pass < 40; pass++) {
-    const fill = [];
-    for (let k = 0; k < cells.length; k++) {
-      if (cells[k]) continue;
-      const i = k % sw, j = (k - i) / sw;
-      const sum = [0, 0, 0];
-      let n = 0;
-      for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-        const ii = i + di, jj = j + dj;
-        const c = ii >= 0 && jj >= 0 && ii < sw && jj < sh ? cells[jj * sw + ii] : null;
-        if (c) { sum[0] += c[0]; sum[1] += c[1]; sum[2] += c[2]; n++; }
-      }
-      if (n) fill.push([k, sum.map((v) => v / n)]);
-    }
-    if (!fill.length) break;
-    for (const [k, c] of fill) { cells[k] = c; refilled.push(k); }
-  }
-  // The fill spreads along rows and columns, which leaves streaks; a few
-  // blur passes over just the refilled samples even them out.
-  for (let pass = 0; pass < 4; pass++) {
-    const out = cells.slice();
-    for (const k of refilled) {
-      const i = k % sw, j = (k - i) / sw;
-      const sum = [0, 0, 0];
-      let n = 0;
-      for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
-        const ii = i + di, jj = j + dj;
-        const c = ii >= 0 && jj >= 0 && ii < sw && jj < sh ? cells[jj * sw + ii] : null;
-        if (c) { sum[0] += c[0]; sum[1] += c[1]; sum[2] += c[2]; n++; }
-      }
-      if (n) out[k] = sum.map((v) => v / n);
-    }
-    for (const k of refilled) cells[k] = out[k];
-  }
-  for (let k = 0; k < cells.length; k++) {
-    const c = cells[k] ?? fallback;
-    data.data.set([c[0], c[1], c[2], 255], k * 4);
-  }
-  sg.putImageData(data, 0, 0);
-  return patchTexture(MASK.w, MASK.h, 512, (g) => {
-    // Undo the metre transform just to stretch the skin layer over the canvas.
-    g.save();
-    g.setTransform(1, 0, 0, 1, 0, 0);
-    g.imageSmoothingQuality = 'high';
-    g.drawImage(small, 0, 0, g.canvas.width, g.canvas.height);
-    g.restore();
-    const { cx, cy, hw, hh } = OPENING;
-    // Upper lash line: thick, with a flick past the outer corner.
-    g.strokeStyle = EYE_COLORS.lash;
-    g.lineCap = 'round';
-    g.lineJoin = 'round';
-    g.lineWidth = 0.0065;
-    g.beginPath();
-    g.moveTo(cx - hw - 0.002, cy - 0.002);
-    g.bezierCurveTo(cx - hw * 0.7, cy + hh + 0.002, cx + hw * 0.55, cy + hh + 0.006, cx + hw + 0.002, cy + 0.01);
-    g.lineTo(cx + hw + 0.012, cy + 0.02);
-    g.stroke();
-    // Thin, softer lower lash line along the outer third of the opening's
-    // lower edge (the same curve as openingPath, sampled from the outer corner).
-    g.strokeStyle = '#4a342d';
-    g.lineWidth = 0.0013;
-    g.beginPath();
-    const p0 = [cx + hw, cy + 0.008];
-    const p1 = [cx + hw * 0.65, cy - hh * 0.95];
-    const p2 = [cx - hw * 0.6, cy - hh];
-    const p3 = [cx - hw, cy - 0.004];
-    for (let t = 0; t <= 0.4; t += 0.02) {
-      const u = 1 - t;
-      const bx = u * u * u * p0[0] + 3 * u * u * t * p1[0] + 3 * u * t * t * p2[0] + t * t * t * p3[0];
-      const by = u * u * u * p0[1] + 3 * u * u * t * p1[1] + 3 * u * t * t * p2[1] + t * t * t * p3[1];
-      if (t === 0) g.moveTo(bx, by - 0.0006);
-      else g.lineTo(bx, by - 0.0006);
-    }
-    g.stroke();
-    // Cut the opening.
-    g.globalCompositeOperation = 'destination-out';
-    openingPath(g);
-    g.fill();
-  });
+  g.putImageData(data, 0, 0);
+  // Cut the opening, in metres like the other patch textures.
+  const s = sw / MASK.w;
+  g.translate(sw / 2, sh / 2);
+  g.scale(s, -s);
+  g.globalCompositeOperation = 'destination-out';
+  openingPath(g, opening);
+  g.fill();
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
 }
 
 /** World <-> eye-frame helpers for one side. Frame origin is the eye centre. */
@@ -310,7 +247,57 @@ function eyeFrame(centre, side) {
   };
 }
 
-const insideCut = (x, y) => ((x - OPENING.cx) / (OPENING.hw + CUT_GROW)) ** 2 + ((y - OPENING.cy) / (OPENING.hh + CUT_GROW)) ** 2 < 1;
+const insideCut = (x, y, o) => ((x - o.cx) / (o.hw + CUT_GROW)) ** 2 + ((y - o.cy) / (o.hh + CUT_GROW)) ** 2 < 1;
+
+/**
+ * Fit an eye opening to the eye Meshy painted on the face. `colorAt(x, y)`
+ * gives the face texture colour in the eye frame. The painted eye's inside
+ * (white and iris) is neither skin-coloured nor the near-black outline, so a
+ * flood fill from the eye's centre over such samples finds it, stopped by the
+ * black outline and the skin around it. Its extent (2nd..98th percentile,
+ * robust to a stray lash) less 0.5 mm becomes the opening. Falls back to
+ * OPENING when the result is implausible.
+ */
+function fitOpening(colorAt) {
+  const step = 0.0015;
+  const x0 = -0.075, x1 = 0.095, y0 = -0.065, y1 = 0.065;
+  const nx = Math.round((x1 - x0) / step), ny = Math.round((y1 - y0) / step);
+  const inside = new Uint8Array(nx * ny);
+  for (let j = 0; j < ny; j++) {
+    for (let i = 0; i < nx; i++) {
+      const c = colorAt(x0 + i * step, y0 + j * step);
+      if (!c) continue;
+      const [r, g, b] = c;
+      const l = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+      const skin = l > 0.45 && r - b > 30 && r >= g;
+      inside[j * nx + i] = !skin && l > 0.13 ? 1 : 0;
+    }
+  }
+  const seen = new Uint8Array(nx * ny);
+  const stack = [];
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+    const x = x0 + i * step, y = y0 + j * step;
+    if (Math.abs(x) < 0.02 && Math.abs(y) < 0.012 && inside[j * nx + i]) { seen[j * nx + i] = 1; stack.push(j * nx + i); }
+  }
+  const xs = [], ys = [];
+  while (stack.length) {
+    const k = stack.pop();
+    const i = k % nx, j = (k - i) / nx;
+    xs.push(x0 + i * step); ys.push(y0 + j * step);
+    for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const ii = i + di, jj = j + dj;
+      if (ii < 0 || jj < 0 || ii >= nx || jj >= ny) continue;
+      const kk = jj * nx + ii;
+      if (!seen[kk] && inside[kk]) { seen[kk] = 1; stack.push(kk); }
+    }
+  }
+  if (xs.length < 50) return { ...OPENING, fitted: false };
+  const pct = (a, f) => [...a].sort((m, n) => m - n)[Math.floor(f * (a.length - 1))];
+  const ax = pct(xs, 0.02), bx = pct(xs, 0.98), ay = pct(ys, 0.02), by = pct(ys, 0.98);
+  const o = { cx: (ax + bx) / 2, cy: (ay + by) / 2, hw: (bx - ax) / 2 - 0.0005, hh: (by - ay) / 2 - 0.0005, fitted: true };
+  const plausible = o.hw > 0.035 && o.hw < 0.062 && o.hh > 0.022 && o.hh < 0.048 && Math.abs(o.cx) < 0.025 && Math.abs(o.cy) < 0.02;
+  return plausible ? o : { ...OPENING, fitted: false };
+}
 
 /**
  * Cut the eye openings out of the face and build the eye parts. `faceZ(side,
@@ -369,14 +356,42 @@ function buildEyes(byName, world, geometry, centres, lidMaterial, bodyMap) {
     g.drawImage(bodyImage, 0, 0);
     return g.getImageData(0, 0, c.width, c.height);
   })();
+  // For the mask's many samples, cast against only the face triangles near
+  // that eye (three.js tests every triangle of a mesh for each ray).
+  const near = {};
+  for (const side of ['L', 'R']) {
+    const c = centres[side];
+    const tris = [], uvs = [];
+    for (let k = 0; k < faceTris.length; k += 9) {
+      const mx = (faceTris[k] + faceTris[k + 3] + faceTris[k + 6]) / 3;
+      const my = (faceTris[k + 1] + faceTris[k + 4] + faceTris[k + 7]) / 3;
+      if (Math.abs(mx - c.x) > 0.14 || Math.abs(my - c.y) > 0.1) continue;
+      tris.push(...faceTris.slice(k, k + 9));
+      uvs.push(...faceUVs.slice((k / 9) * 6, (k / 9) * 6 + 6));
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(tris, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    near[side] = new THREE.Mesh(geo, face.material);
+    near[side].updateMatrixWorld(true);
+  }
+  const nearHit = (side, x, y) => {
+    const f = frames[side];
+    ray.set(f.toWorld(x, y, 0.5), f.toWorld(0, 0, -1).sub(f.toWorld(0, 0, 0)).normalize());
+    return ray.intersectObject(near[side], false)[0] ?? null;
+  };
   const skinAt = (side) => (x, y) => {
-    const hit = faceHit(side, x, y);
+    const hit = nearHit(side, x, y);
     if (!hit) return null;
     const px = Math.min(pixels.width - 1, Math.max(0, Math.floor(hit.uv.x * pixels.width)));
     const py = Math.min(pixels.height - 1, Math.max(0, Math.floor(hit.uv.y * pixels.height)));
     const o = (py * pixels.width + px) * 4;
     return [pixels.data[o], pixels.data[o + 1], pixels.data[o + 2]];
   };
+
+  const openings = { L: fitOpening(skinAt('L')), R: fitOpening(skinAt('R')) };
+  // Kept for the review tools; not exported.
+  if (typeof window !== 'undefined') window.eyeOpenings = openings;
 
   // ---- Cut the openings --------------------------------------------------------
   // Only face triangles are cut, so the mask (laid on those same triangles)
@@ -391,7 +406,7 @@ function buildEyes(byName, world, geometry, centres, lidMaterial, bodyMap) {
       local.fromBufferAttribute(pos, v);
       for (const side of ['L', 'R']) {
         const l = frames[side].toLocal(local);
-        if (l.z > EYE_RADIUS * 0.8 && insideCut(l.x, l.y)) cut = true;
+        if (l.z > EYE_RADIUS * 0.8 && insideCut(l.x, l.y, openings[side])) cut = true;
       }
     }
     if (!cut) keep.push(index[t], index[t + 1], index[t + 2]);
@@ -409,6 +424,7 @@ function buildEyes(byName, world, geometry, centres, lidMaterial, bodyMap) {
   for (const side of ['L', 'R']) {
     const mirror = side === 'R';
     const yaw = frames[side].sign * EYE_YAW;
+    const OPENING = openings[side]; // this eye's fitted opening (shadows the default)
 
     // Iris: a disc on a sphere centred on the eye bone, so turning the bone
     // slides it along that same sphere. Its radius is the largest for which
@@ -491,7 +507,7 @@ function buildEyes(byName, world, geometry, centres, lidMaterial, bodyMap) {
     maskGeo.setAttribute('color', new THREE.Float32BufferAttribute(maskAlpha, 4));
     // One mask material per eye: each copies the skin around its own eye.
     const maskMat = new THREE.MeshStandardMaterial({
-      name: `eyeMask${side}`, map: maskTexture(skinAt(side)), vertexColors: true, roughness: 0.7, metalness: 0, alphaTest: 0.5,
+      name: `eyeMask${side}`, map: maskTexture(skinAt(side), OPENING), vertexColors: true, roughness: 0.7, metalness: 0, alphaTest: 0.5,
     });
     const mask = new THREE.Mesh(maskGeo, maskMat);
     mask.name = `eyeMask${side}`;
@@ -514,11 +530,18 @@ function buildEyes(byName, world, geometry, centres, lidMaterial, bodyMap) {
       }
       return m;
     };
-    // Closed, the lid must cover the iris wherever it is; it must also stay
-    // under the mask (just above the face) at any squash.
+    // Closed, the lid must cover the iris wherever it is and the white too.
+    // The fitted openings reach into the corners, where the face (and so the
+    // white, 1.5 mm under it) sits well in front of the column's deepest
+    // point, so each point follows the face right where it lies when closed;
+    // it stays under the mask (0.7 mm above the face). Open, the lid is a
+    // sliver under the opaque band above the opening, so its depth there
+    // does not show.
     const lidDepth = (x, y) => {
-      const m = columnMin(x);
-      return Math.min(m + 0.0003, Math.max(m - 0.0006, irisSphere(x, y + lidTop) + 0.0006));
+      const ys = y + lidTop;
+      const f = faceZ(side, x, ys);
+      const ceiling = (f ?? columnMin(x)) + 0.0003;
+      return Math.min(ceiling, Math.max(scleraDepth(x, ys) + 0.0005, irisSphere(x, ys) + 0.0006));
     };
     const lidGeo = eyeGrid(lidW, lidTop - lidBottom, lidDepth, { mirror, x0: lidX0, y0: lidBottom - lidTop, segments: 20 });
     const lidColors = [];

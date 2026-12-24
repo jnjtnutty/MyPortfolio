@@ -11,7 +11,7 @@ and the exported files.
 ## Credit and licence (must appear on the published site)
 
 Both models were made with [Meshy](https://www.meshy.ai). Keep this credit
-on the published site until the founder confirms otherwise:
+on the published site until the founder decides otherwise:
 
 > 3D characters based on models generated with Meshy (meshy.ai), CC BY 4.0. Modified.
 
@@ -27,19 +27,22 @@ Why (checked on Meshy's pages, terms "Last Updated: December 4, 2026"):
 - The human's shape (task `chibi_figure_model`, 2026-12-24 09:33 UTC) was
   made before the founder's Starter plan began (the account's monthly cycle
   started 10:28 UTC that day), so the credit applies at least to her. The
-  dog (task `chibi_husky_3d`, 10:36 UTC) appears to have been made after; the
-  founder has not confirmed this yet.
+  dog (task `chibi_husky_3d`, 10:36 UTC) appears to have been made after.
+- The founder says both models were made on the Starter plan, which needs no
+  credit. Keeping the line is harmless; dropping it is the founder's call.
+  `me_starter_plan.glb` (the founder's second download) is byte-identical to
+  `me.glb`, so it is the same model.
 
 | Made by Meshy | Built here (this folder) |
 | --- | --- |
-| Human: body, hair, cap, clothes, bag, hands and shoes as one textured mesh (2048 px texture) | Reduction from 2.07 M to 45 k triangles, scale to 1.20 m, the cap's logos removed (raised front logo flattened, painted logos filled with the cap's own black), the 22-bone skeleton and skin weights, separate eyes and blinking lids, the `idle`, `wave` and `sit` clips, export and compression |
+| Human: body, hair, cap, clothes, bag, hands and shoes as one textured mesh (2048 px texture) | Reduction from 2.07 M to 85 k triangles (45 k on the face and front of the head, 40 k on the rest), scale to 1.20 m, the cap's logos removed (raised front logo flattened, painted logos filled with the cap's own black), the 22-bone skeleton and skin weights, separate eyes and blinking lids, the `idle`, `wave` and `sit` clips, export and compression |
 | Dog: the husky in a hoodie, one textured mesh (1.85 M triangles) | Reduction to 30 k triangles, scale to 0.50 m, texture to 1024 px, Meshy's 5.4 MB of per-face metadata removed, a 14-bone skeleton and skin weights, the `idle`, `sit` and `follow` clips (`src/dog.js`) |
 
 ## Files the site uses
 
 | File | What it is |
 | --- | --- |
-| `public/pattaraporn.glb` | The rigged, animated human (1.98 MB, quantized, 1024 px JPEG texture) |
+| `public/pattaraporn.glb` | The rigged, animated human (3.31 MB, quantized, 1024 px JPEG texture) |
 | `public/dog.glb` | The rigged, animated dog, separate so it can be placed and animated on its own (1.13 MB). 0.50 m tall, paws at y = 0, facing +Z |
 | `public/pattaraporn-still.png` | Transparent still for first paint and reduced motion |
 | `src/limits.js` | Safe look angles for mouse-follow and `applyLook()` |
@@ -70,7 +73,9 @@ lowerLegL, footL, upperLegR, lowerLegR, footR`
 **Eyes and blink:** Meshy painted the eyes into the face texture; they are
 cut out and replaced. Each eye is separate geometry: a white `sclera`, an
 `iris` parented to bone `eyeL` / `eyeR` (rotate the bone to look), an
-`eyeMask` (a copy of the face texture around the eye, with the lashes), and a lid on nodes `lidL` / `lidR`. Blink is the
+`eyeMask` (a copy of the face texture around the eye, with Meshy's painted
+lashes and outline), and a lid on nodes `lidL` / `lidR`. Each eye's opening is
+fitted to Meshy's painted eye (`fitOpening` in `src/character.js`). Blink is the
 lid's `scale.y`, from 0.02 (open) to 1 (closed); the clips already animate it.
 After quantization the lid geometry sits in a child node named `mesh_*`;
 animate the `lidL` / `lidR` parents, not the child.
@@ -88,7 +93,7 @@ while the visitor scrolls)
 | `idle` | 3.0 s | repeat | Breathing, head tilt, tail wag. Only chest, head and tail, so play it together with `sit` or `follow`. |
 
 **Size and orientation:** 1.20 m tall including the cap, in metres, feet at
-y = 0, facing +Z. 52,276 triangles in 11 draw calls.
+y = 0, facing +Z. 92,728 triangles in 10 draw calls.
 
 **Look limits** (radians, offsets added after `mixer.update()`):
 
@@ -121,11 +126,16 @@ never needed in the repository.
 ## Known limits
 
 - The cap is Meshy's own black (the founder's choice), with its logos
-  removed by default. Faint marks of the front logo show in bright light at
-  close range. `CAP=texture npm run apply-texture -- <me.glb>` keeps the
+  removed by default. Close up it is clean; at small sizes (the whole figure
+  about 500 px tall) a faint outline of the front letters can show, because
+  the letters' tiny texture islands sit next to hair islands and blend at low
+  mip levels. TODO: re-bake the cap into its own UV area if this matters. `CAP=texture npm run apply-texture -- <me.glb>` keeps the
   logos exactly as Meshy made them.
-- The skin around the new eyes is copied from the texture and patched where
-  Meshy's painted eye was; a slight smudge shows next to the outer corners.
+- The eye openings are fitted to Meshy's painted eyes; the edge of the white
+  is slightly jagged close up, and a hairline of pale pixels can show at the
+  corners when the lids are closed.
+- A few faint light specks remain on the cheeks (texture seams after the
+  reduction), visible only in close-ups.
 - Hands are the fists Meshy made; the wave is with a closed hand.
 - The underarm stretches a little at the top of the wave, and the trousers
   fold sharply at the hips in `sit`.

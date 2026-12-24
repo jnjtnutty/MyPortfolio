@@ -17,7 +17,10 @@
 //   2. this script       textured model + labels    -> src/assets/chibi-textured.glb
 //
 // What this does, in order:
-//   1. Reduce the textured mesh to about 45k triangles, keeping its UVs.
+//   1. Reduce the textured mesh, keeping its UVs, with the face much denser
+//      than the rest (the founder found the evenly reduced face looked
+//      weird: at 45k triangles overall the face had about 6.5k, too few to
+//      carry the texture without smearing the mouth, nose and cheeks).
 //      UV seams split vertices, so the same point can appear several times;
 //      shape edits and normals below work on "points" (unique positions) and
 //      are copied to every split copy, so the seams cannot crack open.
@@ -42,7 +45,7 @@ import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
 import { NodeIO, Document } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
-import { weld, simplify } from '@gltf-transform/functions';
+import { weld } from '@gltf-transform/functions';
 import { MeshoptSimplifier } from 'meshoptimizer';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -54,7 +57,17 @@ if (!texturedPath) {
 const labelsPath = labelsArg ?? path.join(root, 'build/chibi-labels.glb');
 const OUT = path.join(root, 'src/assets/chibi-textured.glb');
 
-const TARGET_TRIANGLES = 45000;
+// Triangle budget. FACE = the front of the head (y 0.62..0.98 m, z > 0):
+// face down to the chin, bangs, brows and the front of the cap's underside.
+// The rest (body, clothes, back of the head) gets the same number again.
+// How strongly the reduction keeps texture coordinates in place. Positions are
+// normalised to the mesh size by meshoptimizer but UVs are not, and a face
+// triangle spans only ~0.002 of the texture, so a weak weight let the painted
+// face swim and seams open into light blotches.
+const UV_WEIGHT = Number(process.env.UV_WEIGHT ?? 8);
+const FACE_TRIANGLES = 45000;
+const BODY_TRIANGLES = 40000;
+const inFace = (y, z) => y > 0.62 && y < 0.98 && z > 0;
 const TEXTURE_SIZE = 1024;
 const CAP_MODE = process.env.CAP ?? 'plain';
 if (!['plain', 'texture'].includes(CAP_MODE)) throw new Error(`CAP must be plain or texture, not ${CAP_MODE}`);
@@ -68,16 +81,64 @@ const src = await io.read(texturedPath);
 const srcPrim = src.getRoot().listMeshes()[0].listPrimitives()[0];
 const atlas = srcPrim.getMaterial().getBaseColorTexture();
 if (!atlas) throw new Error('the textured model has no base colour texture');
-const srcTriangles = srcPrim.getIndices().getCount() / 3;
 await MeshoptSimplifier.ready;
-await src.transform(
-  weld(),
-  simplify({ simplifier: MeshoptSimplifier, ratio: TARGET_TRIANGLES / srcTriangles, error: 0.001 }),
-);
+await src.transform(weld());
 const prim = src.getRoot().listMeshes()[0].listPrimitives()[0];
-const pos = Float32Array.from(prim.getAttribute('POSITION').getArray());
-const uv = Float32Array.from(prim.getAttribute('TEXCOORD_0').getArray());
-const index = Uint32Array.from(prim.getIndices().getArray());
+let pos, uv, index;
+{
+  const fullPos = prim.getAttribute('POSITION').getArray();
+  const fullUV = prim.getAttribute('TEXCOORD_0').getArray();
+  const fullIndex = Uint32Array.from(prim.getIndices().getArray());
+  const n = fullPos.length / 3;
+
+  // Classify each source triangle by its centre in character space (the
+  // same mapping as section 2, computed here from the full mesh's bounds).
+  let minY = Infinity, maxY = -Infinity, minZ = Infinity, maxZ = -Infinity;
+  for (let i = 0; i < n; i++) {
+    minY = Math.min(minY, fullPos[i * 3 + 1]); maxY = Math.max(maxY, fullPos[i * 3 + 1]);
+    minZ = Math.min(minZ, fullPos[i * 3 + 2]); maxZ = Math.max(maxZ, fullPos[i * 3 + 2]);
+  }
+  const sc = 1.2 / (maxY - minY), cz = (minZ + maxZ) / 2;
+  const faceTris = [], bodyTris = [];
+  const usedBy = new Uint8Array(n); // bit 1 = face, bit 2 = body
+  for (let t = 0; t < fullIndex.length; t += 3) {
+    const a = fullIndex[t], b = fullIndex[t + 1], c = fullIndex[t + 2];
+    const y = ((fullPos[a * 3 + 1] + fullPos[b * 3 + 1] + fullPos[c * 3 + 1]) / 3 - minY) * sc;
+    const z = ((fullPos[a * 3 + 2] + fullPos[b * 3 + 2] + fullPos[c * 3 + 2]) / 3 - cz) * sc;
+    const face = inFace(y, z);
+    (face ? faceTris : bodyTris).push(a, b, c);
+    for (const v of [a, b, c]) usedBy[v] |= face ? 1 : 2;
+  }
+  // The two parts are reduced separately at different densities. Vertices on
+  // the line between them are locked, so both sides keep exactly the same
+  // edge and the mesh stays closed there.
+  const lock = new Uint8Array(n);
+  for (let i = 0; i < n; i++) lock[i] = usedBy[i] === 3 ? 1 : 0;
+  const reduce = (tris, target) => {
+    const idx = Uint32Array.from(tris);
+    // UVs count toward the error, so texture detail is kept along with shape.
+    const [out] = MeshoptSimplifier.simplifyWithAttributes(idx, fullPos, 3, fullUV, 2, [UV_WEIGHT, UV_WEIGHT], lock, target * 3, 0.05, []);
+    return out;
+  };
+  const faceOut = reduce(faceTris, FACE_TRIANGLES);
+  const bodyOut = reduce(bodyTris, BODY_TRIANGLES);
+  console.log(`reduce: face ${faceTris.length / 3} -> ${faceOut.length / 3}, body ${bodyTris.length / 3} -> ${bodyOut.length / 3}`);
+
+  // Keep only the vertices still used, in first-use order.
+  const remap = new Int32Array(n).fill(-1);
+  const keptPos = [], keptUV = [], keptIndex = [];
+  for (const v of [...faceOut, ...bodyOut]) {
+    if (remap[v] < 0) {
+      remap[v] = keptPos.length / 3;
+      keptPos.push(fullPos[v * 3], fullPos[v * 3 + 1], fullPos[v * 3 + 2]);
+      keptUV.push(fullUV[v * 2], fullUV[v * 2 + 1]);
+    }
+    keptIndex.push(remap[v]);
+  }
+  pos = Float32Array.from(keptPos);
+  uv = Float32Array.from(keptUV);
+  index = Uint32Array.from(keptIndex);
+}
 const V = pos.length / 3;
 const T = index.length / 3;
 
@@ -310,8 +371,12 @@ const P_ = (v, k) => pos[v * 3 + k];
 for (let t = 0; t < T; t++) {
   const tri = [index[t * 3], index[t * 3 + 1], index[t * 3 + 2]];
   const capCorners = tri.filter((v) => label[v] === R.cap).length;
-  if (capCorners < 2) continue;
-  const mark = tri.every((v) => inLogo(P_(v, 0), P_(v, 1), P_(v, 2), 0)) ? 2 : 1;
+  // Every triangle in the logo box counts as logo, whatever its label: the
+  // letters' outline triangles were labelled hair or trim by the nearest-
+  // vertex match, kept their warm texture and showed the letters faintly.
+  const inLogoBox = tri.every((v) => inLogo(P_(v, 0), P_(v, 1), P_(v, 2), 0));
+  if (capCorners < 2 && !inLogoBox) continue;
+  const mark = inLogoBox ? 2 : 1;
   rasterize(t, 1.5, (x, y) => {
     const i = y * W + x;
     capMask[i] = Math.max(capMask[i], mark);
@@ -349,10 +414,50 @@ if (CAP_MODE === 'plain') {
 // the old logo back as faint outlines on the cap's many tiny islands. So
 // every unused pixel is refilled from the used pixels next to it, growing
 // outward a pixel per pass.
+// Pixels of Meshy padding kept around each island (at 2048 px); see below.
+const KEEP_PADDING = Number(process.env.KEEP_PADDING ?? 4);
 let gutterFilled = 0;
 {
   const used = new Uint8Array(W * H);
   for (let t = 0; t < T; t++) rasterize(t, 0.5, (x, y) => { used[y * W + x] = 1; });
+  // Rasterising by pixel centres misses thin slivers and the edges of the
+  // face's many small islands, and refilling those pulled colours from
+  // unrelated neighbouring islands (light specks across the cheeks). Meshy's
+  // own padding right next to an island is that island's colour, so keep a
+  // few pixels of it and refill only the far gutters, where the logo ghosts
+  // came from.
+  const nearCap = (x, y) => {
+    for (let dy = -KEEP_PADDING; dy <= KEEP_PADDING; dy++) for (let dx = -KEEP_PADDING; dx <= KEEP_PADDING; dx++) {
+      const xx = x + dx, yy = y + dy;
+      if (xx >= 0 && yy >= 0 && xx < W && yy < H && capMask[yy * W + xx]) return true;
+    }
+    return false;
+  };
+  for (let grow = 0; grow < KEEP_PADDING; grow++) {
+    const edge = [];
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const i = y * W + x;
+      if (used[i]) continue;
+      // Not around the cap: its padding still holds the old logo.
+      if (CAP_MODE === 'plain' && nearCap(x, y)) continue;
+      if ((x > 0 && used[i - 1] === 1) || (x < W - 1 && used[i + 1] === 1) ||
+          (y > 0 && used[i - W] === 1) || (y < H - 1 && used[i + W] === 1)) edge.push(i);
+    }
+    for (const i of edge) used[i] = 1;
+  }
+  // Pixels within 24 px of the cap (plain mode only), grown 4-connected.
+  let capNear = null;
+  if (CAP_MODE === 'plain') {
+    capNear = Uint8Array.from(capMask, (m) => (m ? 1 : 0));
+    for (let grow = 0; grow < 24; grow++) {
+      const edge = [];
+      for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) {
+        const i = y * W + x;
+        if (!capNear[i] && (capNear[i - 1] || capNear[i + 1] || capNear[i - W] || capNear[i + W])) edge.push(i);
+      }
+      for (const i of edge) capNear[i] = 1;
+    }
+  }
   for (let pass = 0; pass < 16; pass++) {
     const next = [];
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
@@ -364,7 +469,11 @@ let gutterFilled = 0;
         const o = (yy * W + xx) * 4;
         r += rgba[o]; g += rgba[o + 1]; b += rgba[o + 2]; n++;
       }
-      if (n) next.push([y * W + x, r / n, g / n, b / n]);
+      // Around the cap, the gutter takes the plain cap colour outright: the
+      // logo's letter islands are tiny, and averaging their neighbours left
+      // a warm outline of the letters once the texture was mip-mapped.
+      if (n && capNear && capNear[y * W + x]) next.push([y * W + x, ...capRGB]);
+      else if (n) next.push([y * W + x, r / n, g / n, b / n]);
     }
     for (const [i, r, g, b] of next) {
       rgba[i * 4] = r; rgba[i * 4 + 1] = g; rgba[i * 4 + 2] = b;
