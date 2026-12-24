@@ -1,9 +1,9 @@
 # Character: Pattaraporn (SB-12)
 
 A stylized chibi figure for the portfolio hero, and her husky. Both are the
-founder's own Meshy models (`me.glb` and `dog.glb`). The human's skeleton,
-eyes and animations were added in three.js; the dog is reduced and scaled
-only (its rig is SB-15). They are designed figures, not realistic likenesses.
+founder's own Meshy models (`me.glb` and `dog.glb`); the skeletons, the
+human's separate eyes and all animations were added in three.js. They are
+designed figures, not realistic likenesses.
 
 The site does not exist yet, so this folder stands alone: source, preview page
 and the exported files.
@@ -20,14 +20,14 @@ site must show a credit such as:
 | Made by Meshy | Built here (this folder) |
 | --- | --- |
 | Human: body, hair, cap, clothes, bag, hands and shoes as one textured mesh (2048 px texture) | Reduction from 2.07 M to 45 k triangles, scale to 1.20 m, cap logo flattened and the cap repainted plain navy, the 22-bone skeleton and skin weights, separate eyes and blinking lids, the `idle`, `wave` and `sit` clips, export and compression |
-| Dog: the husky in a hoodie, one textured mesh (1.85 M triangles) | Reduction to 30 k triangles, scale to 0.50 m, texture to 1024 px, Meshy's 5.4 MB of per-face metadata removed |
+| Dog: the husky in a hoodie, one textured mesh (1.85 M triangles) | Reduction to 30 k triangles, scale to 0.50 m, texture to 1024 px, Meshy's 5.4 MB of per-face metadata removed, a 14-bone skeleton and skin weights, the `idle`, `sit` and `follow` clips (`src/dog.js`) |
 
 ## Files the site uses
 
 | File | What it is |
 | --- | --- |
 | `public/pattaraporn.glb` | The rigged, animated human (1.98 MB, quantized, 1024 px JPEG texture) |
-| `public/dog.glb` | The dog, static, separate so it can be placed and animated on its own (0.93 MB). 0.50 m tall, paws at y = 0, facing +Z |
+| `public/dog.glb` | The rigged, animated dog, separate so it can be placed and animated on its own (1.13 MB). 0.50 m tall, paws at y = 0, facing +Z |
 | `public/pattaraporn-still.png` | Transparent still for first paint and reduced motion |
 | `src/limits.js` | Safe look angles for mouse-follow and `applyLook()` |
 
@@ -62,6 +62,18 @@ lid's `scale.y`, from 0.02 (open) to 1 (closed); the clips already animate it.
 After quantization the lid geometry sits in a child node named `mesh_*`;
 animate the `lidL` / `lidR` parents, not the child.
 
+**Dog bones:** `root, hips, spine, chest, head, legL, footL, legR, footR,
+armL, pawL, armR, pawR, tail` (its left is +X).
+
+**Dog clips** (the founder: it sits beside her in the hero and follows her
+while the visitor scrolls)
+
+| Clip | Length | Loop | Notes |
+| --- | --- | --- | --- |
+| `sit` | 0.8 s | once, clamp | Drops onto its bottom, legs forward. For the hero. |
+| `follow` | 0.6 s | repeat | Waddle in place; the page moves the dog along its path. Cross-fade from `sit` when scrolling starts. |
+| `idle` | 3.0 s | repeat | Breathing, head tilt, tail wag. Only chest, head and tail, so play it together with `sit` or `follow`. |
+
 **Size and orientation:** 1.20 m tall including the cap, in metres, feet at
 y = 0, facing +Z. 52,276 triangles in 11 draw calls.
 
@@ -80,7 +92,7 @@ npm install
 # Only when the Meshy sources change. All inputs live OUTSIDE the repo.
 npm run prepare-mesh -- <untextured-meshy.glb> <source-picture.png>  # -> build/chibi-labels.glb
 npm run apply-texture -- <me.glb>                                    # -> src/assets/chibi-textured.glb
-npm run prepare-dog -- <dog.glb> [height]                           # -> public/dog.glb
+npm run prepare-dog -- <dog.glb> [height]                           # -> src/assets/dog-base.glb
 npm run export   # build in headless Chrome, compress -> public/pattaraporn.glb
 npm run verify   # load the GLB in an empty scene: bones, clips, size <= 5 MB
 npm run render   # review renders -> renders/ (not committed) + the still image
@@ -103,7 +115,9 @@ never needed in the repository.
 - Hands are the fists Meshy made; the wave is with a closed hand.
 - The underarm stretches a little at the top of the wave, and the trousers
   fold sharply at the hips in `sit`.
-- The dog has no skeleton or animation yet (SB-15).
+- The dog's rig is simple (14 bones, weights by height and side). In `sit`
+  a hoodie drawstring stretches a little at the paw, and the fur under the
+  legs bunches when seen from the side.
 - Not tested on a real phone. Frame rate (60 fps) was measured only in
   headless Chrome on an Apple M3 Pro.
 

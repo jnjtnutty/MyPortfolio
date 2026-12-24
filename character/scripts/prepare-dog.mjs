@@ -18,16 +18,16 @@
 //      than her, so the default is 0.5 m.
 //   3. Texture to 1024 px JPEG.
 //
-// Output: public/dog.glb. The original stays OUTSIDE the repository.
-//
-// TODO (SB-15): skeleton and clips for the dog. Not part of this card.
+// Output: src/assets/dog-base.glb, which src/dog.js rigs and animates;
+// `npm run export` then writes public/dog.glb. The original stays OUTSIDE
+// the repository.
 
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
 import { NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
-import { weld, simplify, prune, dedup, quantize } from '@gltf-transform/functions';
+import { weld, simplify, prune, dedup } from '@gltf-transform/functions';
 import { MeshoptSimplifier } from 'meshoptimizer';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -38,7 +38,7 @@ if (!dogPath) {
 }
 const HEIGHT = Number(heightArg ?? 0.5);
 const TARGET_TRIANGLES = 30000;
-const OUT = path.join(root, 'public/dog.glb');
+const OUT = path.join(root, 'src/assets/dog-base.glb');
 
 const io = new NodeIO().registerExtensions(ALL_EXTENSIONS);
 const doc = await io.read(dogPath);
@@ -77,7 +77,9 @@ const tex = material.getBaseColorTexture();
 const jpeg = await sharp(Buffer.from(tex.getImage())).resize(1024, 1024, { kernel: 'lanczos3' }).jpeg({ quality: 85, chromaSubsampling: '4:4:4' }).toBuffer();
 tex.setImage(new Uint8Array(jpeg)).setMimeType('image/jpeg');
 
-await doc.transform(dedup(), prune(), quantize());
+// Unquantized: src/dog.js skins these vertices in the browser, and
+// scripts/export.mjs quantizes the final rigged file.
+await doc.transform(dedup(), prune());
 await io.write(OUT, doc);
 
 const tris = prim.getIndices().getCount() / 3;
