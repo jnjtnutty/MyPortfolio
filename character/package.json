@@ -1,0 +1,24 @@
+{
+  "name": "portfolio-character",
+  "version": "1.0.0",
+  "description": "Stylized, rigged 3D character for the portfolio hero (SB-12), built in code with three.js",
+  "scripts": {
+    "dev": "vite",
+    "export": "node scripts/export.mjs",
+    "verify": "node scripts/verify.mjs",
+    "render": "node scripts/render.mjs"
+  },
+  "license": "UNLICENSED",
+  "type": "module",
+  "dependencies": {
+    "three": "^0.188.0"
+  },
+  "devDependencies": {
+    "@gltf-transform/core": "^4.5.1",
+    "@gltf-transform/extensions": "^4.5.1",
+    "@gltf-transform/functions": "^4.5.1",
+    "puppeteer": "^26.3.0",
+    "vite": "^8.4.6"
+  },
+  "private": true
+}

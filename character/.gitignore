@@ -1,0 +1,7 @@
+node_modules/
+build/
+renders/
+# Reference photos must never be committed.
+*.jpg
+*.jpeg
+ref/
