@@ -6,8 +6,9 @@
 //
 // Input: the founder's existing Meshy model `chibi_figure_model` (task
 // ca3fbb89-…, 2.07 M triangles, no texture) and the picture it was made from
-// (image-to-image task e26b01e8-…). Both stay OUTSIDE the repository; only
-// the prepared result, src/assets/chibi-base.glb, is committed.
+// (image-to-image task e26b01e8-…). Both stay OUTSIDE the repository, and
+// the result, build/chibi-labels.glb, is a build product that
+// apply-texture.mjs reads (nothing from this step is committed).
 //
 // What this does, in order:
 //   1. Reduce the mesh to about 45k triangles (meshoptimizer).
@@ -43,7 +44,7 @@ if (!meshyPath || !picturePath) {
   console.error('usage: node scripts/prepare-mesh.mjs <meshy-model.glb> <source-picture.png>');
   process.exit(1);
 }
-const OUT = path.join(root, 'src/assets/chibi-base.glb');
+const OUT = path.join(root, 'build/chibi-labels.glb');
 
 const TARGET_TRIANGLES = 45000;
 const HEIGHT = 1.2; // meters, feet to cap top
@@ -446,7 +447,7 @@ const eyes = EYES_PX.map(([px, py]) => {
 const eyeSockets = { eyeL: eyes[1], eyeR: eyes[0] }; // character's left eye is +X
 
 // ==============================================================================
-// Write src/assets/chibi-base.glb
+// Write build/chibi-labels.glb
 // ==============================================================================
 
 const doc = new Document();

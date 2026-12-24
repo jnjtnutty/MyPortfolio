@@ -5,18 +5,21 @@
 // Who made what:
 //   - Meshy (founder's task ca3fbb89-…, "chibi_figure_model") made the body
 //     shape: head, hair, cap, clothes, hands and shoes, as one surface.
-//   - scripts/prepare-mesh.mjs reduced it, flattened the cap logo and painted
-//     the colours (src/assets/chibi-base.glb).
+//   - The founder then had Meshy texture the same model; that texture gives
+//     the colours. scripts/prepare-mesh.mjs worked out the body regions and
+//     eye sockets from the source picture, and scripts/apply-texture.mjs moved
+//     them onto the reduced textured mesh, flattened the cap logo and
+//     repainted the cap navy (src/assets/chibi-textured.glb).
 //   - This file builds everything else in code: the skeleton and skin
 //     weights, and separate eyes that can follow the pointer and blink.
 //
-// Shading is smooth MeshStandardMaterial with vertex colours, no outline, as
+// Shading is smooth MeshStandardMaterial with the Meshy texture, no outline, as
 // the founder asked. Meshy free-plan output is CC BY 4.0: see README.md.
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { createBones } from './rig.js';
-import baseUrl from './assets/chibi-base.glb?url';
+import baseUrl from './assets/chibi-textured.glb?url';
 
 // Region numbers stored in the `_label` attribute by prepare-mesh.mjs.
 const REGION = { skin: 0, hair: 1, cap: 2, top: 3, pants: 4, light: 5, shoe: 6, lip: 7 };
@@ -31,9 +34,9 @@ const REGION = { skin: 0, hair: 1, cap: 2, top: 3, pants: 4, light: 5, shoe: 6, 
 //   - the white of the eye (on the head), a thin shell just under the face;
 //   - an iris (on the eye bone): a small disc on a large sphere centred on
 //     the bone, so turning the bone slides the iris across the white;
-//   - a mask (on the head) laid onto the face surface 0.7 mm above it: skin
-//     colour with an almond opening and the lash line drawn on. It hides the
-//     jagged edge of the cut and never moves;
+//   - a mask (on the head) laid onto the face surface 0.7 mm above it: a copy
+//     of the face texture underneath it, with an almond opening and the lash
+//     line drawn on. It hides the jagged edge of the cut and never moves;
 //   - a lid (on the head) between eyeball and mask, the shape of the opening.
 //     It is squashed up under the upper lash line when open and stretched
 //     down over the eye to blink (its y scale).
@@ -60,7 +63,7 @@ export const EYE_COLORS = {
   irisLight: '#8d6b57',
   pupil: '#1d1311',
   lash: '#1b1311',
-  skin: '#eab69a', // same as the body's skin region
+  skin: '#eab8a2', // replaced by the texture's average face colour at load
 };
 
 /**
@@ -169,10 +172,88 @@ function openingPath(g) {
   g.bezierCurveTo(cx + hw * 0.65, cy - hh * 0.95, cx - hw * 0.6, cy - hh, ...inner);
   g.closePath();
 }
-function maskTexture() {
+// The skin under the lashes is copied from the body texture: `skinAt(x, y)`
+// returns the face's texture colour [r, g, b] (0..255) at that point of the
+// eye frame, or null off the face. It is sampled on a coarse grid (one ray
+// per sample) and scaled up smoothly; the face texture itself is only about
+// 600 px per metre, so a finer grid would add nothing.
+const MASK_SKIN_PX = 160;
+function maskTexture(skinAt) {
+  const sw = MASK_SKIN_PX;
+  const sh = Math.round((sw * MASK.h) / MASK.w);
+  const small = document.createElement('canvas');
+  small.width = sw;
+  small.height = sh;
+  const sg = small.getContext('2d');
+  const data = sg.createImageData(sw, sh);
+  // Canvas pixels are sRGB, so read the hex directly (THREE.Color would linearize it).
+  const fallback = [1, 3, 5].map((o) => parseInt(EYE_COLORS.skin.slice(o, o + 2), 16));
+  // Meshy painted its own eyes (whites and lashes) a little larger than the
+  // opening, so near the opening only skin-looking samples are kept: warm,
+  // mid-bright and clearly redder than blue. The rest are refilled from the
+  // skin around them, a sample per pass, so no painted white or lash
+  // shows around the new eye.
+  const cells = new Array(sw * sh);
+  const isSkinLike = ([r, g, b]) => {
+    const l = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+    return l > 0.45 && l < 0.93 && r - b > 30 && r >= g;
+  };
+  for (let j = 0; j < sh; j++) {
+    for (let i = 0; i < sw; i++) {
+      const x = -MASK.w / 2 + ((i + 0.5) / sw) * MASK.w;
+      const y = MASK.h / 2 - ((j + 0.5) / sh) * MASK.h; // canvas rows run down, +y is up
+      const c = skinAt(x, y);
+      const nearEye = ((x - OPENING.cx) / (OPENING.hw + 0.025)) ** 2 + ((y - OPENING.cy) / (OPENING.hh + 0.02)) ** 2 < 1;
+      cells[j * sw + i] = c && (!nearEye || isSkinLike(c)) ? c : null;
+    }
+  }
+  const refilled = [];
+  for (let pass = 0; pass < 40; pass++) {
+    const fill = [];
+    for (let k = 0; k < cells.length; k++) {
+      if (cells[k]) continue;
+      const i = k % sw, j = (k - i) / sw;
+      const sum = [0, 0, 0];
+      let n = 0;
+      for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const ii = i + di, jj = j + dj;
+        const c = ii >= 0 && jj >= 0 && ii < sw && jj < sh ? cells[jj * sw + ii] : null;
+        if (c) { sum[0] += c[0]; sum[1] += c[1]; sum[2] += c[2]; n++; }
+      }
+      if (n) fill.push([k, sum.map((v) => v / n)]);
+    }
+    if (!fill.length) break;
+    for (const [k, c] of fill) { cells[k] = c; refilled.push(k); }
+  }
+  // The fill spreads along rows and columns, which leaves streaks; a few
+  // blur passes over just the refilled samples even them out.
+  for (let pass = 0; pass < 4; pass++) {
+    const out = cells.slice();
+    for (const k of refilled) {
+      const i = k % sw, j = (k - i) / sw;
+      const sum = [0, 0, 0];
+      let n = 0;
+      for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+        const ii = i + di, jj = j + dj;
+        const c = ii >= 0 && jj >= 0 && ii < sw && jj < sh ? cells[jj * sw + ii] : null;
+        if (c) { sum[0] += c[0]; sum[1] += c[1]; sum[2] += c[2]; n++; }
+      }
+      if (n) out[k] = sum.map((v) => v / n);
+    }
+    for (const k of refilled) cells[k] = out[k];
+  }
+  for (let k = 0; k < cells.length; k++) {
+    const c = cells[k] ?? fallback;
+    data.data.set([c[0], c[1], c[2], 255], k * 4);
+  }
+  sg.putImageData(data, 0, 0);
   return patchTexture(MASK.w, MASK.h, 512, (g) => {
-    g.fillStyle = EYE_COLORS.skin;
-    g.fillRect(-MASK.w / 2, -MASK.h / 2, MASK.w, MASK.h);
+    // Undo the metre transform just to stretch the skin layer over the canvas.
+    g.save();
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(small, 0, 0, g.canvas.width, g.canvas.height);
+    g.restore();
     const { cx, cy, hw, hh } = OPENING;
     // Upper lash line: thick, with a flick past the outer corner.
     g.strokeStyle = EYE_COLORS.lash;
@@ -236,7 +317,7 @@ const insideCut = (x, y) => ((x - OPENING.cx) / (OPENING.hw + CUT_GROW)) ** 2 + 
  * x, y)` gives the face surface depth in that eye's frame. Mutates the body
  * geometry's index.
  */
-function buildEyes(byName, world, geometry, centres, lidMaterial) {
+function buildEyes(byName, world, geometry, centres, lidMaterial, bodyMap) {
   const frames = { L: eyeFrame(centres.L, 'L'), R: eyeFrame(centres.R, 'R') };
 
   // ---- Face depth in each eye frame, by casting rays at the face -------------
@@ -250,22 +331,51 @@ function buildEyes(byName, world, geometry, centres, lidMaterial) {
   const isFaceTri = (vs) => vs.filter(isSkin).length >= 2
     && vs.every((v) => pos.getY(v) > 0.74 && pos.getY(v) < 0.96 && pos.getZ(v) > 0);
   const faceTris = [];
+  const faceUVs = [];
+  const uvAttr = geometry.attributes.uv;
   for (let t = 0; t < index.length; t += 3) {
     const vs = [index[t], index[t + 1], index[t + 2]];
-    if (isFaceTri(vs)) for (const v of vs) faceTris.push(pos.getX(v), pos.getY(v), pos.getZ(v));
+    if (!isFaceTri(vs)) continue;
+    for (const v of vs) {
+      faceTris.push(pos.getX(v), pos.getY(v), pos.getZ(v));
+      faceUVs.push(uvAttr.getX(v), uvAttr.getY(v));
+    }
   }
   const faceGeo = new THREE.BufferGeometry();
   faceGeo.setAttribute('position', new THREE.Float32BufferAttribute(faceTris, 3));
+  faceGeo.setAttribute('uv', new THREE.Float32BufferAttribute(faceUVs, 2));
   const face = new THREE.Mesh(faceGeo, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
   face.updateMatrixWorld(true);
   const ray = new THREE.Raycaster();
-  const faceZ = (side, x, y) => {
+  const faceHit = (side, x, y) => {
     const f = frames[side];
     const from = f.toWorld(x, y, 0.5);
     const dir = f.toWorld(0, 0, -1).sub(f.toWorld(0, 0, 0)).normalize();
     ray.set(from, dir);
-    const hit = ray.intersectObject(face, false)[0];
-    return hit ? f.toLocal(hit.point).z : null;
+    return ray.intersectObject(face, false)[0] ?? null;
+  };
+  const faceZ = (side, x, y) => {
+    const hit = faceHit(side, x, y);
+    return hit ? frames[side].toLocal(hit.point).z : null;
+  };
+  // Body texture pixels, for copying the face colour onto the masks. glTF
+  // UVs have v = 0 at the top of the image (the loader sets flipY = false).
+  const bodyImage = bodyMap.image;
+  const pixels = (() => {
+    const c = document.createElement('canvas');
+    c.width = bodyImage.width;
+    c.height = bodyImage.height;
+    const g = c.getContext('2d');
+    g.drawImage(bodyImage, 0, 0);
+    return g.getImageData(0, 0, c.width, c.height);
+  })();
+  const skinAt = (side) => (x, y) => {
+    const hit = faceHit(side, x, y);
+    if (!hit) return null;
+    const px = Math.min(pixels.width - 1, Math.max(0, Math.floor(hit.uv.x * pixels.width)));
+    const py = Math.min(pixels.height - 1, Math.max(0, Math.floor(hit.uv.y * pixels.height)));
+    const o = (py * pixels.width + px) * 4;
+    return [pixels.data[o], pixels.data[o + 1], pixels.data[o + 2]];
   };
 
   // ---- Cut the openings --------------------------------------------------------
@@ -294,9 +404,6 @@ function buildEyes(byName, world, geometry, centres, lidMaterial) {
   });
   const irisMat = new THREE.MeshStandardMaterial({
     name: 'iris', map: irisTexture(), roughness: 0.3, metalness: 0, alphaTest: 0.5,
-  });
-  const maskMat = new THREE.MeshStandardMaterial({
-    name: 'eyeMask', map: maskTexture(), vertexColors: true, roughness: 0.7, metalness: 0, alphaTest: 0.5,
   });
   const lids = {};
   for (const side of ['L', 'R']) {
@@ -382,6 +489,10 @@ function buildEyes(byName, world, geometry, centres, lidMaterial) {
     const maskAlpha = [];
     for (let i = 0; i < mp.count; i++) maskAlpha.push(1, 1, 1, hits[i] === null ? 0 : 1);
     maskGeo.setAttribute('color', new THREE.Float32BufferAttribute(maskAlpha, 4));
+    // One mask material per eye: each copies the skin around its own eye.
+    const maskMat = new THREE.MeshStandardMaterial({
+      name: `eyeMask${side}`, map: maskTexture(skinAt(side)), vertexColors: true, roughness: 0.7, metalness: 0, alphaTest: 0.5,
+    });
     const mask = new THREE.Mesh(maskGeo, maskMat);
     mask.name = `eyeMask${side}`;
     socket.add(mask);
@@ -589,7 +700,9 @@ export async function buildCharacter() {
   let source;
   gltf.scene.traverse((o) => { if (o.isMesh) source = o; });
   const geometry = source.geometry;
-  const { eyeSockets } = gltf.scene.userData;
+  const { eyeSockets, skinColor } = gltf.scene.userData;
+  if (skinColor) EYE_COLORS.skin = skinColor; // lids and mask fallback match the textured face
+  const bodyMap = source.material.map;
 
   // Eye centres: the iris centres found on the picture, made symmetric,
   // then pushed back along the outward-turned eye axis by the shell radius
@@ -606,7 +719,9 @@ export async function buildCharacter() {
   freeHands(geometry, bones);
   // Double-sided, so the gaps left by freeHands() and any thin fold show
   // cloth, not the background.
-  const material = new THREE.MeshStandardMaterial({ name: 'body', vertexColors: true, roughness: 0.7, metalness: 0, side: THREE.DoubleSide });
+  const material = new THREE.MeshStandardMaterial({ name: 'body', map: bodyMap, roughness: 0.7, metalness: 0, side: THREE.DoubleSide });
+  // The exporter re-encodes textures; JPEG keeps the photo-like atlas small.
+  bodyMap.userData.mimeType = 'image/jpeg';
   const mesh = new THREE.SkinnedMesh(geometry, material);
   mesh.name = 'body';
   mesh.add(root);
@@ -614,7 +729,7 @@ export async function buildCharacter() {
   mesh.frustumCulled = false; // the sit clip moves the body well outside its bind-pose bounds
 
   const lidMaterial = new THREE.MeshStandardMaterial({ name: 'lid', vertexColors: true, roughness: 0.7, metalness: 0 });
-  const lids = buildEyes(byName, world, geometry, { L: world.eyeL, R: world.eyeR }, lidMaterial);
+  const lids = buildEyes(byName, world, geometry, { L: world.eyeL, R: world.eyeR }, lidMaterial, bodyMap);
 
   const group = new THREE.Group();
   group.name = 'pattaraporn';

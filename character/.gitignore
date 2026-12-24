@@ -5,3 +5,4 @@ renders/
 *.jpg
 *.jpeg
 ref/
+tmp/

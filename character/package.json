@@ -7,7 +7,9 @@
     "prepare-mesh": "node scripts/prepare-mesh.mjs",
     "export": "node scripts/export.mjs",
     "verify": "node scripts/verify.mjs",
-    "render": "node scripts/render.mjs"
+    "render": "node scripts/render.mjs",
+    "apply-texture": "node scripts/apply-texture.mjs",
+    "prepare-dog": "node scripts/prepare-dog.mjs"
   },
   "license": "CC-BY-4.0",
   "type": "module",

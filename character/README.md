@@ -1,8 +1,9 @@
 # Character: Pattaraporn (SB-12)
 
-A stylized chibi figure for the portfolio hero. The shape comes from the
-founder's own Meshy model; the colours, skeleton, eyes and animations were
-added in three.js. It is a designed figure, not a realistic likeness.
+A stylized chibi figure for the portfolio hero, and her husky. Both are the
+founder's own Meshy models (`me.glb` and `dog.glb`). The human's skeleton,
+eyes and animations were added in three.js; the dog is reduced and scaled
+only (its rig is SB-15). They are designed figures, not realistic likenesses.
 
 The site does not exist yet, so this folder stands alone: source, preview page
 and the exported files.
@@ -18,18 +19,25 @@ site must show a credit such as:
 
 | Made by Meshy | Built here (this folder) |
 | --- | --- |
-| Body, hair, cap, clothes, bag, hands and shoes as one untextured mesh | Reduction from 2.07 M to 45 k triangles, scale to 1.20 m, cap logo flattened, all colours (painted from the source picture; cap changed to plain navy), the 22-bone skeleton and skin weights, separate eyes and blinking lids, the `idle`, `wave` and `sit` clips, export and compression |
+| Human: body, hair, cap, clothes, bag, hands and shoes as one textured mesh (2048 px texture) | Reduction from 2.07 M to 45 k triangles, scale to 1.20 m, cap logo flattened and the cap repainted plain navy, the 22-bone skeleton and skin weights, separate eyes and blinking lids, the `idle`, `wave` and `sit` clips, export and compression |
+| Dog: the husky in a hoodie, one textured mesh (1.85 M triangles) | Reduction to 30 k triangles, scale to 0.50 m, texture to 1024 px, Meshy's 5.4 MB of per-face metadata removed |
 
 ## Files the site uses
 
 | File | What it is |
 | --- | --- |
-| `public/pattaraporn.glb` | The rigged, animated model (1.04 MB, quantized) |
+| `public/pattaraporn.glb` | The rigged, animated human (1.98 MB, quantized, 1024 px JPEG texture) |
+| `public/dog.glb` | The dog, static, separate so it can be placed and animated on its own (0.93 MB). 0.50 m tall, paws at y = 0, facing +Z |
 | `public/pattaraporn-still.png` | Transparent still for first paint and reduced motion |
 | `src/limits.js` | Safe look angles for mouse-follow and `applyLook()` |
 
-Shading is plain smooth `MeshStandardMaterial` with vertex colours. There is
+Shading is plain smooth `MeshStandardMaterial` with Meshy's texture. There is
 no toon material and no ink outline.
+
+**Scale.** The human is 1.20 m to the top of her cap, the dog 0.50 m to its
+ear tips (42 %). A real husky is about 0.75 m to the ear tips next to a
+1.6 m adult (47 %); 0.50 m keeps it clearly smaller, as the founder asked.
+Rebuild with another height: `npm run prepare-dog -- <dog.glb> 0.56`.
 
 ## Contract
 
@@ -46,15 +54,16 @@ lowerLegL, footL, upperLegR, lowerLegR, footR`
 | `wave` | 2.2 s | once | Right hand. Ignore repeat triggers while it plays. |
 | `sit` | 1.2 s | once, clamp | Ends seated on a seat about 0.21 m high. The seat is not included. |
 
-**Eyes and blink:** each eye is separate geometry: a white `sclera`, an
+**Eyes and blink:** Meshy painted the eyes into the face texture; they are
+cut out and replaced. Each eye is separate geometry: a white `sclera`, an
 `iris` parented to bone `eyeL` / `eyeR` (rotate the bone to look), an
-`eyeMask` with the lashes, and a lid on nodes `lidL` / `lidR`. Blink is the
+`eyeMask` (a copy of the face texture around the eye, with the lashes), and a lid on nodes `lidL` / `lidR`. Blink is the
 lid's `scale.y`, from 0.02 (open) to 1 (closed); the clips already animate it.
 After quantization the lid geometry sits in a child node named `mesh_*`;
 animate the `lidL` / `lidR` parents, not the child.
 
 **Size and orientation:** 1.20 m tall including the cap, in metres, feet at
-y = 0, facing +Z. 52,249 triangles in 10 draw calls (body 44,393).
+y = 0, facing +Z. 52,276 triangles in 11 draw calls.
 
 **Look limits** (radians, offsets added after `mixer.update()`):
 
@@ -68,31 +77,33 @@ y = 0, facing +Z. 52,249 triangles in 10 draw calls (body 44,393).
 
 ```sh
 npm install
-# Only when the Meshy source changes. Both inputs live OUTSIDE the repo.
-npm run prepare-mesh -- <path/to/meshy.glb> <path/to/source-picture.png>
+# Only when the Meshy sources change. All inputs live OUTSIDE the repo.
+npm run prepare-mesh -- <untextured-meshy.glb> <source-picture.png>  # -> build/chibi-labels.glb
+npm run apply-texture -- <me.glb>                                    # -> src/assets/chibi-textured.glb
+npm run prepare-dog -- <dog.glb> [height]                           # -> public/dog.glb
 npm run export   # build in headless Chrome, compress -> public/pattaraporn.glb
 npm run verify   # load the GLB in an empty scene: bones, clips, size <= 5 MB
 npm run render   # review renders -> renders/ (not committed) + the still image
 npm run dev      # preview page with clip buttons and a turntable
 ```
 
-`prepare-mesh` writes `src/assets/chibi-base.glb`: the reduced, coloured mesh
-with region labels and eye positions. The rest of the pipeline reads only that
-file, so the original Meshy download and the source picture are never needed
-in the repository.
+`prepare-mesh` works out body regions (hair, cap, skin, ...) and the eye
+sockets from the source picture; `apply-texture` copies them onto the reduced
+textured mesh and writes `src/assets/chibi-textured.glb`. The rest of the
+pipeline reads only that file, so the Meshy downloads and the picture are
+never needed in the repository.
 
 ## Known limits
 
-- Shoes are simplified to a dark upper and a white sole; the picture's toe
-  caps and stripes are not painted.
-- The bag shows some grey blotches, and the colour boundaries between face and
-  hair are slightly jagged at the cheeks.
-- The cap's side flag logo is painted over in navy but its slight relief is
-  still in the shape. A thin dark band runs along the cap rim.
+- The cap is repainted navy over Meshy's black. A faint trace of the old
+  front logo and a little blue on hair tips right at the cap edge remain at
+  close range; the brim's underside is a darker navy.
+- The skin around the new eyes is copied from the texture and patched where
+  Meshy's painted eye was; a slight smudge shows next to the outer corners.
 - Hands are the fists Meshy made; the wave is with a closed hand.
 - The underarm stretches a little at the top of the wave, and the trousers
   fold sharply at the hips in `sit`.
-- The lower lash line is faint and the lips are a small coloured area.
+- The dog has no skeleton or animation yet (SB-15).
 - Not tested on a real phone. Frame rate (60 fps) was measured only in
   headless Chrome on an Apple M3 Pro.
 

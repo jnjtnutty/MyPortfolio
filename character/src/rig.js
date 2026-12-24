@@ -10,7 +10,7 @@
 // with the cap, about 2.5 heads tall.
 //
 // Joint positions were measured on the prepared mesh (src/assets/
-// chibi-base.glb): limb cross-section centres for arms and legs, the chin
+// chibi-textured.glb): limb cross-section centres for arms and legs, the chin
 // line for the neck. The arms hang in the model's own relaxed pose, so every
 // bone has an identity rest rotation and clips are plain offsets from it.
 

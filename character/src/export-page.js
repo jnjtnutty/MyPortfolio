@@ -16,7 +16,7 @@ window.exportCharacter = async () => {
   mesh.geometry.deleteAttribute('_label');
   const clips = buildClips(byName);
   const exporter = new GLTFExporter();
-  const glb = await exporter.parseAsync(group, { binary: true, animations: clips, onlyVisible: false, maxTextureSize: 512 });
+  const glb = await exporter.parseAsync(group, { binary: true, animations: clips, onlyVisible: false, maxTextureSize: 1024 });
   const bytes = new Uint8Array(glb);
   let binary = '';
   for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
