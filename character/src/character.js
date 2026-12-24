@@ -9,7 +9,7 @@
 //     the colours. scripts/prepare-mesh.mjs worked out the body regions and
 //     eye sockets from the source picture, and scripts/apply-texture.mjs moved
 //     them onto the reduced textured mesh, flattened the cap logo and
-//     repainted the cap navy (src/assets/chibi-textured.glb).
+//     removed the cap logos (src/assets/chibi-textured.glb).
 //   - This file builds everything else in code: the skeleton and skin
 //     weights, and separate eyes that can follow the pointer and blink.
 //
