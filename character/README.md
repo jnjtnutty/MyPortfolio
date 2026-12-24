@@ -19,7 +19,7 @@ site must show a credit such as:
 
 | Made by Meshy | Built here (this folder) |
 | --- | --- |
-| Human: body, hair, cap, clothes, bag, hands and shoes as one textured mesh (2048 px texture) | Reduction from 2.07 M to 45 k triangles, scale to 1.20 m, cap logo flattened and the cap repainted plain navy, the 22-bone skeleton and skin weights, separate eyes and blinking lids, the `idle`, `wave` and `sit` clips, export and compression |
+| Human: body, hair, cap, clothes, bag, hands and shoes as one textured mesh (2048 px texture) | Reduction from 2.07 M to 45 k triangles, scale to 1.20 m, the cap's logos removed (raised front logo flattened, painted logos filled with the cap's own black), the 22-bone skeleton and skin weights, separate eyes and blinking lids, the `idle`, `wave` and `sit` clips, export and compression |
 | Dog: the husky in a hoodie, one textured mesh (1.85 M triangles) | Reduction to 30 k triangles, scale to 0.50 m, texture to 1024 px, Meshy's 5.4 MB of per-face metadata removed, a 14-bone skeleton and skin weights, the `idle`, `sit` and `follow` clips (`src/dog.js`) |
 
 ## Files the site uses
@@ -107,9 +107,10 @@ never needed in the repository.
 
 ## Known limits
 
-- The cap is repainted navy over Meshy's black. A faint trace of the old
-  front logo and a little blue on hair tips right at the cap edge remain at
-  close range; the brim's underside is a darker navy.
+- The cap is Meshy's own black (the founder's choice), with its logos
+  removed by default. Faint marks of the front logo show in bright light at
+  close range. `CAP=texture npm run apply-texture -- <me.glb>` keeps the
+  logos exactly as Meshy made them.
 - The skin around the new eyes is copied from the texture and patched where
   Meshy's painted eye was; a slight smudge shows next to the outer corners.
 - Hands are the fists Meshy made; the wave is with a closed hand.

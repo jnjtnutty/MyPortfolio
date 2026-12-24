@@ -3,6 +3,7 @@
 // ==============================================================================
 //
 //   npm run apply-texture -- <meshy-textured.glb> [labels.glb]
+//   CAP=texture npm run apply-texture -- ...   (keep Meshy's cap exactly)
 //
 // The founder later textured the same Meshy model (same 2.07 M triangle
 // shape, plus a 2048 px colour atlas) and asked to use that version. The
@@ -25,10 +26,11 @@
 //   3. Copy each vertex's region from the nearest vertex of labels.glb. Both
 //      meshes come from the same Meshy shape, so they overlap to within the
 //      reduction error (a few millimetres).
-//   4. Flatten the raised "NY" logo on the cap front by snapping it onto
-//      the flattened surface prepare-mesh made.
-//   5. Repaint the cap plain navy in the texture, keeping only its gentle
-//      fabric shading, so no logo survives in colour either.
+//   4. Cap (the founder chose the texture's own black cap). CAP=plain, the
+//      default, keeps that black but removes the "NY" logo: the raised
+//      letters are flattened and logo-bright strokes are painted with the
+//      cap's own black. CAP=texture leaves Meshy's cap, logo included,
+//      exactly as it is.
 //   6. Shrink the texture to 1024 px and store it as JPEG.
 //
 // Both inputs stay OUTSIDE the repository: the Meshy download is the
@@ -54,7 +56,8 @@ const OUT = path.join(root, 'src/assets/chibi-textured.glb');
 
 const TARGET_TRIANGLES = 45000;
 const TEXTURE_SIZE = 1024;
-const NAVY = [0x1f, 0x2b, 0x4d]; // the cap colour the founder asked for (sRGB)
+const CAP_MODE = process.env.CAP ?? 'plain';
+if (!['plain', 'texture'].includes(CAP_MODE)) throw new Error(`CAP must be plain or texture, not ${CAP_MODE}`);
 
 // ==============================================================================
 // 1. Load and reduce, keeping UVs
@@ -175,7 +178,7 @@ for (let p = 0; p < P; p++) {
 const snappedNormal = new Map();
 const LOGO = { x0: -0.0773, x1: 0.0787, y0: 1.0928, y1: 1.2014 };
 const inLogo = (x, y, z, m) => z > 0.05 && x > LOGO.x0 - m && x < LOGO.x1 + m && y > LOGO.y0 - m && y < LOGO.y1 + m;
-{
+if (CAP_MODE === 'plain') {
   // Closest point on triangle abc to p (Ericson, Real-Time Collision Detection 5.1.5).
   const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
   const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -255,24 +258,25 @@ const normal = new Float32Array(V * 3);
 }
 
 // ==============================================================================
-// 5. Repaint the cap navy in the texture
+// 5. Paint the logos out of the black cap (CAP=plain)
 // ==============================================================================
 //
-// Every triangle with at least two cap corners is filled in UV space with
-// navy, brightened or darkened by how far the original pixel's brightness
-// sits from the cap's average. Big jumps (a logo, a stitched badge) are
-// treated as average, so only soft fabric shading is kept. Triangles are grown by
-// 1.5 px so no thin line of the old colour survives along their edges.
+// The cap's texture is a neutral near-black with soft fabric shading. Logos
+// are bright strokes on it. Every cap triangle is visited in UV space (grown
+// by 1.5 px so no edge line survives); any pixel clearly brighter than the
+// cap's average, and every pixel of the front logo patch, takes the cap's
+// average black. Everything else, including its seams and shading, stays
+// as Meshy painted it.
+//
+// History: the founder first asked for a plain navy cap, which this step
+// used to paint; they later chose the texture's own black cap instead.
 
 const img = await sharp(Buffer.from(atlas.getImage())).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
 const W = img.info.width, H = img.info.height;
 const rgba = img.data;
 const lum = (o) => (0.2126 * rgba[o] + 0.7152 * rgba[o + 1] + 0.0722 * rgba[o + 2]) / 255;
 
-// capMask: 1 = cap (navy with fabric shading), 2 = logo patch (flat navy),
-// 3 = hair-labelled triangle up at the cap (recoloured only where the
-// texture is the cap's neutral near-black, not the hair's warm brown: the
-// region labels put the cap's back strap and some of its rim in the hair).
+// capMask: 1 = cap, 2 = front logo patch.
 /** Call `visit(x, y)` for every pixel of triangle t's UV footprint grown by `grow` px. */
 function rasterize(t, grow, visit) {
   const tri = [index[t * 3], index[t * 3 + 1], index[t * 3 + 2]];
@@ -306,45 +310,37 @@ const P_ = (v, k) => pos[v * 3 + k];
 for (let t = 0; t < T; t++) {
   const tri = [index[t * 3], index[t * 3 + 1], index[t * 3 + 2]];
   const capCorners = tri.filter((v) => label[v] === R.cap).length;
-  let mark;
-  // Front triangles reaching below y = 1.0 are the brim's underside and the
-  // bang tips under it. Hair there is shadowed almost black, so colour cannot
-  // tell it from the cap at full strength: neutral pixels there get a dark
-  // navy (mark 4), so the brim's underside matches the cap and any hair
-  // shadow caught in it only turns a little blue.
-  const underBrim = tri.some((v) => P_(v, 1) < 1.0) && tri.reduce((z, v) => z + P_(v, 2), 0) / 3 > 0.1;
-  if (capCorners >= 2 && underBrim) mark = 4;
-  else if (capCorners >= 2) mark = tri.every((v) => inLogo(P_(v, 0), P_(v, 1), P_(v, 2), 0)) ? 2 : 1;
-  else if (tri.every((v) => P_(v, 1) > 0.95 && label[v] === R.hair)) mark = 3;
-  else continue;
-  // A real cap triangle (1, 2) wins over a hair one (3) on shared edge pixels.
+  if (capCorners < 2) continue;
+  const mark = tri.every((v) => inLogo(P_(v, 0), P_(v, 1), P_(v, 2), 0)) ? 2 : 1;
   rasterize(t, 1.5, (x, y) => {
     const i = y * W + x;
-    const rank = (m) => [0, 3, 4, 1, 2][m]; // logo > cap > under-brim > hair > none
-    if (rank(mark) > rank(capMask[i])) capMask[i] = mark;
+    capMask[i] = Math.max(capMask[i], mark);
   });
 }
-let lumSum = 0, capPixels = 0;
-for (let i = 0; i < W * H; i++) if (capMask[i] === 1) { lumSum += lum(i * 4); capPixels++; }
-const capMean = lumSum / Math.max(capPixels, 1);
-let strapPixels = 0;
+// The cap's average colour, from its dark neutral pixels only (the hair
+// along its edge is warm brown, the logo bright).
+const neutral = (o) => Math.max(rgba[o], rgba[o + 1], rgba[o + 2]) - Math.min(rgba[o], rgba[o + 1], rgba[o + 2]) <= 12;
+const capSum = [0, 0, 0];
+let capPixels = 0;
 for (let i = 0; i < W * H; i++) {
-  if (!capMask[i]) continue;
-  // The region labels are only accurate to a few millimetres, so hair along
-  // the cap edge can sit in cap triangles and the cap in hair ones. The
-  // texture settles it: Meshy's cap is a neutral near-black, the hair a warm
-  // brown. Warm pixels are left alone (except on the logo patch).
-  const o = i * 4;
-  const spread = Math.max(rgba[o], rgba[o + 1], rgba[o + 2]) - Math.min(rgba[o], rgba[o + 1], rgba[o + 2]);
-  if (capMask[i] !== 2 && spread > 12 && lum(o) > 0.03) continue;
-  if (capMask[i] === 3) {
-    if (lum(o) > 0.1) continue;
-    strapPixels++;
+  if (capMask[i] !== 1 || !neutral(i * 4) || lum(i * 4) > 0.1) continue;
+  for (let c = 0; c < 3; c++) capSum[c] += rgba[i * 4 + c];
+  capPixels++;
+}
+const capRGB = capSum.map((v) => Math.round(v / Math.max(capPixels, 1)));
+const capMean = (0.2126 * capRGB[0] + 0.7152 * capRGB[1] + 0.0722 * capRGB[2]) / 255;
+let logoPixels = 0;
+if (CAP_MODE === 'plain') {
+  for (let i = 0; i < W * H; i++) {
+    if (!capMask[i]) continue;
+    const o = i * 4;
+    // Bright, neutral strokes are logo; bright warm ones are hair crossing
+    // the cap's edge and stay.
+    const logo = capMask[i] === 2 || (lum(o) > capMean + 0.05 && neutral(o));
+    if (!logo) continue;
+    for (let c = 0; c < 3; c++) rgba[o + c] = capRGB[c];
+    logoPixels++;
   }
-  const raw = lum(i * 4) - capMean;
-  const d = capMask[i] === 2 || Math.abs(raw) > 0.04 ? 0 : raw;
-  const k = (1 + d * 4) * (capMask[i] === 4 ? 0.6 : 1); // at most +/-16 % brightness; under-brim darker
-  for (let c = 0; c < 3; c++) rgba[i * 4 + c] = Math.max(0, Math.min(255, Math.round(NAVY[c] * k)));
 }
 
 // Gutters: the pixels between UV islands that no triangle uses still hold
@@ -423,7 +419,7 @@ const counts = REGIONS.map((r, k) => `${r} ${label.filter((l) => l === k).length
 console.log(`triangles ${T}, vertices ${V}, points ${P}`);
 console.log(`farthest label match ${(farthest * 1000).toFixed(1)} mm`);
 console.log(`regions: ${counts}`);
-console.log(`cap pixels repainted ${capPixels} + ${strapPixels} near-black ones in hair triangles (cap mean brightness ${capMean.toFixed(3)}), skin ${skinHex}`);
+console.log(`cap mode ${CAP_MODE}: cap colour rgb(${capRGB.join(', ')}), logo pixels painted ${logoPixels}; skin ${skinHex}`);
 console.log(`gutter pixels refilled ${gutterFilled}`);
 console.log(`texture ${TEXTURE_SIZE} px JPEG, ${(jpeg.length / 1024).toFixed(0)} KB`);
 console.log(`wrote ${path.relative(root, OUT)}`);
