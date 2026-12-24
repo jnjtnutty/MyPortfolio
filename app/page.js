@@ -1,6 +1,8 @@
 import Image from "next/image";
 import portrait from "../character/public/pattaraporn-still.png";
 
+import Info from "./info";
+
 export default function Home() {
   return (
     <>
@@ -22,12 +24,7 @@ export default function Home() {
           <a className="scroll-cue" href="#info">Scroll <span aria-hidden="true">↓</span></a>
         </section>
         {/* Phase 2: insert the Work section here. */}
-        <section className="info" aria-labelledby="info">
-          <div>
-            <h2 id="info" tabIndex={-1}>Info</h2>
-            <p>Software engineer specializing in Android, with a background in robotics and VR.</p>
-          </div>
-        </section>
+        <Info />
       </main>
       <footer>3D characters based on models generated with Meshy (meshy.ai), CC BY 4.0. Modified.</footer>
     </>
