@@ -466,9 +466,4 @@ export class CharacterController {
     q.premultiply(qp.invert()); // ...in the parent's space
     bone.quaternion.slerp(q, w);
   }
-
-  dispose() {
-    this.mixer.stopAllAction();
-    this.mixer.uncacheRoot(this.mixer.getRoot());
-  }
 }

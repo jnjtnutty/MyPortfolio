@@ -15,6 +15,7 @@ import { Suspense, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { Canvas, useFrame, useLoader, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { CharacterController, FRAMING } from './controller';
 
 // Copied from character/public/ by scripts/copy-character.mjs before dev and
@@ -74,11 +75,12 @@ function Character({ reducedMotion, onReady }) {
   const { camera, gl, size } = useThree();
   const shadow = useThree((s) => s.scene.getObjectByName('contact-shadow'));
 
+  // Each controller owns its rig and mixer. A repeated render must never
+  // reparent the cached scene or take bones from the visible character.
   const controller = useMemo(
-    () => new CharacterController(gltf.scene, gltf.animations, { reducedMotion }),
+    () => new CharacterController(clone(gltf.scene), gltf.animations, { reducedMotion }),
     [gltf, reducedMotion],
   );
-  useEffect(() => () => controller.dispose(), [controller]);
 
   // ---- Camera: frame her exactly like the still image ---------------------------
   // The still is 3:4 and shown with object-fit: contain. When the stage is
@@ -157,7 +159,9 @@ function Character({ reducedMotion, onReady }) {
 
   // Test hook for the review renders (character/scripts/hero-check.mjs).
   useEffect(() => {
-    if (new URLSearchParams(window.location.search).has('debug-character')) window.__heroCharacter = controller;
+    if (!new URLSearchParams(window.location.search).has('debug-character')) return;
+    window.__heroCharacter = controller;
+    return () => { delete window.__heroCharacter; };
   }, [controller]);
 
   // ---- Frame -----------------------------------------------------------------------
