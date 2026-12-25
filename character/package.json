@@ -8,7 +8,8 @@
     "verify": "node scripts/verify.mjs",
     "render": "node scripts/render.mjs",
     "prepare-lowpoly": "node scripts/prepare-lowpoly.mjs",
-    "prepare-dog": "node scripts/prepare-dog.mjs"
+    "prepare-dog": "node scripts/prepare-dog.mjs",
+    "hero-check": "node scripts/hero-check.mjs"
   },
   "license": "UNLICENSED",
   "type": "module",

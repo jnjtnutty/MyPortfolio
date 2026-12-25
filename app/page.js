@@ -1,7 +1,6 @@
-import Image from "next/image";
-import portrait from "../character/public/pattaraporn-still.png";
-
+import HeroCharacter from "./hero-character";
 import Info from "./info";
+import SayHi from "./say-hi";
 
 export default function Home() {
   return (
@@ -15,12 +14,9 @@ export default function Home() {
           <div>
             <h1 id="name">Pattaraporn<br />Punya.</h1>
             <p className="role">Android developer</p>
-            <button type="button" hidden>Say hi</button>
+            <SayHi />
           </div>
-          <div className="character-stage">
-            <Image src={portrait} alt="Pattaraporn’s character" fill preload
-              sizes="(max-width: 760px) 100vw, 52vw" />
-          </div>
+          <HeroCharacter />
           <a className="scroll-cue" href="#info">Scroll <span aria-hidden="true">↓</span></a>
         </section>
         {/* Phase 2: insert the Work section here. */}

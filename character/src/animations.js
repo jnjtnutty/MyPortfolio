@@ -1,5 +1,5 @@
 // ==============================================================================
-// Animation clips: idle, wave, sit
+// Animation clips: idle, wave, sit, run
 // ==============================================================================
 //
 // Every track is written as an OFFSET (Euler XYZ, radians) on top of the
@@ -105,5 +105,35 @@ export function buildClips(byName, lids) {
     quatTrack(b.lowerArmR, S, [[0, 0, 0], [-0.3, 0, 0], [-0.7, 0, 0]]),
   ]);
 
-  return [idle, wave, sit];
+  // ---- run (SB-11) -------------------------------------------------------------
+  // A running cycle IN PLACE: the page moves the figure along the floor and
+  // turns it toward where it runs, so the clip has no root motion. Contact at
+  // 0 s (left foot forward) and 0.3 s (right foot forward). The knee folds most
+  // while that leg swings forward under the body (0.45 s for the left), and
+  // the arms swing against the legs with the elbows bent. The spine leans
+  // forward and the head tips back by part of that, so the face stays
+  // readable. The arms ride a little outward (z) so the swinging fists clear
+  // the wide cargo trousers. Signs follow `sit`: negative x on a thigh or
+  // upper arm swings it forward; positive x on a shin folds the knee.
+  const R = [0, 0.15, 0.3, 0.45, 0.6];
+  const swingA = [-0.6, 0, 0.5, 0, -0.6]; // forward, pass, back, pass, forward
+  const swingB = [0.5, 0, -0.6, 0, 0.5];
+  const xs = (vals, z = 0) => vals.map((v) => [v, 0, z]);
+  const run = new THREE.AnimationClip('run', 0.6, [
+    posTrack(b.hips, R, [[0, -0.012, 0], [0, 0.01, 0], [0, -0.012, 0], [0, 0.01, 0], [0, -0.012, 0]]),
+    quatTrack(b.hips, R, [[0, 0.08, 0], [0, 0, 0], [0, -0.08, 0], [0, 0, 0], [0, 0.08, 0]]),
+    quatTrack(b.spine, R, xs([0.12, 0.12, 0.12, 0.12, 0.12])),
+    quatTrack(b.chest, R, [[0, -0.1, 0], [0, 0, 0], [0, 0.1, 0], [0, 0, 0], [0, -0.1, 0]]),
+    quatTrack(b.head, R, xs([-0.07, -0.08, -0.07, -0.08, -0.07])),
+    quatTrack(b.upperLegL, R, xs(swingA)),
+    quatTrack(b.upperLegR, R, xs(swingB)),
+    quatTrack(b.lowerLegL, R, xs([0.3, 0.5, 0.4, 1.2, 0.3])),
+    quatTrack(b.lowerLegR, R, xs([0.4, 1.2, 0.3, 0.5, 0.4])),
+    quatTrack(b.upperArmL, R, xs(swingB, 0.12)),
+    quatTrack(b.upperArmR, R, xs(swingA, -0.12)),
+    quatTrack(b.lowerArmL, R, xs([-1.1, -1.1, -1.1, -1.1, -1.1])),
+    quatTrack(b.lowerArmR, R, xs([-1.1, -1.1, -1.1, -1.1, -1.1])),
+  ]);
+
+  return [idle, wave, sit, run];
 }
