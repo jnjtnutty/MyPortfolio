@@ -11,7 +11,7 @@ const RECORDS = projects
       i,
       title: p.title,
       meta: p.place,
-      img: "/work/" + p.media.cardPoster,
+      img: p.media.sleeve || "/work/" + p.media.cardPoster,
       href: p.link,
       color,
       vinyl: `linear-gradient(135deg,transparent,${color}), ${color}aa`,
