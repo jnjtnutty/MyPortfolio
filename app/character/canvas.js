@@ -258,14 +258,17 @@ function Character({ journey, reducedMotion, onReady }) {
     }
 
     // Frame rate: drop one level of extras for each slow window. A long gap
-    // (tab hidden, off screen) is not a slow frame, so it is skipped. Not
+    // (tab hidden, off screen) is capped to one sample. Not
     // with reduced motion: nothing moves then, so nothing can stutter, and
     // some browsers draw a still page at 30 fps (headless Chrome does).
     const m = fpsMeter.current;
-    if (forced === null && !reducedMotion && level > 0 && delta < 0.25) {
-      m.warm += delta;
+    if (forced === null && !reducedMotion && level > 0) {
+      // Count sustained stalls too. Bound the contribution of a single
+      // suspended frame when the tab or the moving layer becomes visible.
+      const sample = Math.min(delta, 0.25);
+      m.warm += sample;
       if (m.warm > EXTRAS.warmUp) {
-        m.t += delta;
+        m.t += sample;
         m.frames += 1;
         if (m.t >= EXTRAS.window) {
           const fps = m.frames / m.t;

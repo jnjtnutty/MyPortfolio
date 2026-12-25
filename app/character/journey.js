@@ -68,15 +68,12 @@ export function mountJourney(stage, layer, journey, reduced, setOnScreen) {
       : arrival.getBoundingClientRect().top + scrollY - innerHeight * 0.4,
     animation: timeline, scrub: 0.5, onRefresh: self => { timeline.progress(self.progress); place(); },
   });
-  const visible = new Set();
+  // The moving layer is the rendered scene. Its empty source slot and
+  // destination markers can intersect the viewport while it is out of sight.
   const observer = new IntersectionObserver(entries => {
-    for (const entry of entries) {
-      if (entry.isIntersecting) visible.add(entry.target);
-      else visible.delete(entry.target);
-    }
-    setOnScreen(visible.size > 0);
+    setOnScreen(entries[entries.length - 1].isIntersecting);
   });
-  for (const el of [stage, layer, rail, arrival, finalSeat]) observer.observe(el);
+  observer.observe(layer);
   place();
   const resize = new ResizeObserver(() => { ScrollTrigger.refresh(); place(); });
   resize.observe(document.querySelector('.info'));
