@@ -19,8 +19,11 @@
 //      (as in the SB-11 demo). Pointer over the middle of her body: both
 //      arms, one hand each side of it. When it moves away the hands open and
 //      relax.
+//   5. Pet (SB-15): after 8 s without any input she turns to the husky,
+//      crouches (feet kept on the floor) and strokes its head with the hand
+//      on its side. Any input brings her straight back to steps 2-4.
 //
-// Steps 3 and 4 are offsets added AFTER the mixer, otherwise the clip would
+// Steps 3 to 5 are offsets added AFTER the mixer, otherwise the clip would
 // overwrite them. All smoothing is time-based (`damp`), so it moves at the
 // same speed at 60 and 120 Hz.
 
@@ -122,6 +125,25 @@ const REACH = {
 // never snaps.
 const GRIP = { reaching: -1, caught: 1, close: 8, open: 4 };
 
+// Pet (SB-15). The dog (app/character/dog.js) sits `gap` to her side, a
+// little in front; she turns `yaw` toward it, lowers her hips `drop` metres
+// with the knees going forward, leans in, and strokes the top of its head
+// with the near hand, back and forth along the way it faces.
+const PET = {
+  after: 8, // seconds without input (the card)
+  gap: 0.3,
+  yaw: 0.6,
+  drop: 0.085, // her legs are 0.28 m from hip to ankle; this bends the knees about 70 degrees
+  lean: 0.2, // forward, spine (the chest takes half again)
+  roll: 0.1, // sideways toward the dog
+  in: 2.2, // lambda for crouching down (about 1 s)
+  out: 5, // ...and for getting up when the visitor comes back
+  strokeHz: 0.9,
+  strokeAmp: 0.03, // m along the dog's head
+  palmLift: 0.012, // the palm's thickness above the fur
+  grip: -0.45, // fingers flat-ish while stroking
+};
+
 // Touch with no finger down: a slow look-around between these angles.
 const WANDER = { yaw: 0.35, pitch: 0.1, speed: 0.45 };
 
@@ -205,6 +227,15 @@ export class CharacterController {
     }
     this.halfWidth = 0.6; // updated from the camera each frame
 
+    // Pet (SB-15). `dog` is the DogController, set by canvas.js once the dog
+    // has loaded, and set back to null when a slow phone drops it.
+    this.dog = null;
+    this.idleFor = 0; // seconds since the last input
+    this.petting = false;
+    this.petSide = 1; // +1: the dog on her left (+x, screen right), -1 on her right
+    this.petGap = PET.gap;
+    this.petWeight = 0; // 0 standing .. 1 crouched with the hand on the dog
+
     // Scratch objects, so the frame loop allocates nothing.
     this.tmp = {
       ray: new THREE.Raycaster(),
@@ -217,6 +248,10 @@ export class CharacterController {
       h: new THREE.Vector3(),
       pole: new THREE.Vector3(),
       aim: { L: new THREE.Vector3(), R: new THREE.Vector3() },
+      petAim: new THREE.Vector3(),
+      feet: { L: { p: new THREE.Vector3(), q: new THREE.Quaternion() }, R: { p: new THREE.Vector3(), q: new THREE.Quaternion() } },
+      n: new THREE.Vector3(),
+      d: new THREE.Vector3(),
       q: new THREE.Quaternion(),
       qp: new THREE.Quaternion(),
       qw: new THREE.Quaternion(),
@@ -238,6 +273,15 @@ export class CharacterController {
     if (!this.pointer.active) return;
     this.pointer.active = false;
     this.pointer.leftAt = this.time;
+  }
+
+  /**
+   * The visitor did something: moved or pressed the pointer, a key, the
+   * wheel, a scroll. Restarts the 8 s count and ends petting (acceptance 4).
+   */
+  noteInput() {
+    this.idleFor = 0;
+    this.petting = false;
   }
 
   /**
@@ -287,8 +331,36 @@ export class CharacterController {
     // 2. Chase. Only with a mouse inside the hero; never with reduced motion,
     //    while SB-14 has it switched off, or during a wave.
     const waving = this.wave.isRunning();
-    const chase = tracking && p.active && p.inHero && !p.touch && this.chaseEnabled && !waving;
     const area = Math.max(0, this.halfWidth - RUN.margin);
+
+    // 5a. Pet: count the time without input, only in the hero, with the dog
+    //     there, and never with reduced motion (no petting at all then).
+    const canPet = !!this.dog && this.chaseEnabled && !this.reducedMotion && !waving;
+    if (canPet) this.idleFor += dt;
+    else { this.idleFor = 0; this.petting = false; }
+    let petGoal = null;
+    if (canPet && (this.petting || this.idleFor >= PET.after)) {
+      // Which side: the side the dog is on, unless it would not fit on
+      // screen there; then the other side. If neither fits from where she
+      // stands, she steps over so that it does.
+      const dogArea = this.dog.area(camera);
+      const range = (s) => [Math.max(-area, -dogArea - s * PET.gap), Math.min(area, dogArea - s * PET.gap)];
+      if (!this.petting) {
+        // Off centre, the dog goes on the side toward the middle: turned
+        // toward it, her cap brim then points into the picture too, not off
+        // its edge. Near the middle, the side the dog is already on.
+        let s = Math.abs(this.x) > 0.05 ? -Math.sign(this.x) : Math.sign(this.dog.x - this.x) || 1;
+        const [lo, hi] = range(s);
+        if (this.x < lo - 0.01 || this.x > hi + 0.01) s = -s;
+        this.petSide = s;
+        this.petting = true;
+      }
+      const [lo, hi] = range(this.petSide);
+      petGoal = lo <= hi ? clamp(this.x, lo, hi) : 0;
+    }
+    const petting = this.petting;
+
+    const chase = tracking && p.active && p.inHero && !p.touch && this.chaseEnabled && !waving && !petting;
     // Without a chase she walks back home, except with reduced motion, where
     // nothing moves at all.
     // Chasing, she runs to a spot one arm's reach (`arrive`) short of the
@@ -299,7 +371,8 @@ export class CharacterController {
       const d = P.x - this.x;
       const beside = clamp(P.x - Math.sign(d) * RUN.arrive, -area, area);
       goal = this.running || Math.abs(d) > RUN.arrive + RUN.start ? beside : this.x;
-    } else goal = this.reducedMotion ? this.x : 0;
+    } else if (petting) goal = petGoal;
+    else goal = this.reducedMotion ? this.x : 0;
     const gap = goal - this.x;
     if (!this.running && Math.abs(gap) > RUN.start && !waving && !this.reducedMotion) this.running = true;
     if (this.running && (Math.abs(gap) < RUN.stop || waving)) this.running = false;
@@ -313,7 +386,9 @@ export class CharacterController {
     this.runWeight = this.run ? damp(this.runWeight, this.travelVelocity ? 1 : this.running ? Math.max(0.35, speedShare) : 0, 10, dt) : 0;
     // Turn from the home angle toward the way she runs (+x faces +pi/2).
     const turnShare = Math.min(1, this.runWeight * 1.6);
-    const faceYaw = FRAMING.homeYaw + (Math.sign(this.speed) * RUN.faceRun - FRAMING.homeYaw) * turnShare;
+    // Petting, she turns toward the dog instead of the camera.
+    const standYaw = petting ? this.petSide * PET.yaw : FRAMING.homeYaw;
+    const faceYaw = standYaw + (Math.sign(this.speed) * RUN.faceRun - standYaw) * turnShare;
     this.yaw = damp(this.yaw, this.travelVelocity ? Math.sign(this.travelVelocity) * Math.PI * 35 / 180 : faceYaw, RUN.turn, dt);
     this.group.rotation.y = this.yaw;
 
@@ -344,7 +419,13 @@ export class CharacterController {
     //    pointer minus the way her body faces.
     let yaw = 0;
     let pitch = 0;
-    if (tracking) {
+    if (petting) {
+      // Petting: at the dog's head, wherever the pointer is.
+      this.dog.headTop(tmp.petAim);
+      this.bones.head.getWorldPosition(tmp.a);
+      yaw = Math.atan2(tmp.petAim.x - tmp.a.x, Math.max(0.3, tmp.petAim.z - tmp.a.z)) - this.yaw;
+      pitch = Math.atan2(tmp.a.y - tmp.petAim.y, 0.35);
+    } else if (tracking) {
       this.bones.head.getWorldPosition(tmp.a);
       yaw = Math.atan2(P.x - tmp.a.x, LOOK_DEPTH) - this.yaw;
       pitch = Math.atan2(tmp.a.y - P.y, LOOK_DEPTH);
@@ -387,7 +468,7 @@ export class CharacterController {
     //    SB-14 has the chase switched off (scroll animations and `sit`).
     this.group.updateMatrixWorld(true);
     const canReach = tracking && p.active && p.inHero && !p.touch && this.chaseEnabled
-      && !waving && this.runWeight < 0.15;
+      && !waving && !petting && this.runWeight < 0.15;
 
     // One hand or both: by how far the pointer is from the middle of her
     // body, across the screen.
@@ -447,8 +528,10 @@ export class CharacterController {
 
     // Fingers: open while reaching, closed when caught, relaxed otherwise
     // (and always relaxed on a hand that is not catching).
+    const petHand = this.petSide > 0 ? 'L' : 'R';
     for (const s of ['L', 'R']) {
-      const want = active(s) ? (this.caught ? GRIP.caught : GRIP.reaching * this.reach[s]) : 0;
+      let want = active(s) ? (this.caught ? GRIP.caught : GRIP.reaching * this.reach[s]) : 0;
+      if (s === petHand && this.petWeight > 0.001) want = PET.grip * this.petWeight;
       const g = this.grip[s];
       this.grip[s] = damp(g, want, want > g ? GRIP.close : GRIP.open, dt);
       if (Math.abs(this.grip[s]) < 0.001) continue;
@@ -456,6 +539,103 @@ export class CharacterController {
         f.bone.quaternion.multiply(tmp.q.setFromAxisAngle(f.axis, gripAngle(f.name, this.grip[s])));
       }
     }
+
+    // 5b. Pet: crouch and stroke, once the dog sits where she asked and she
+    //     has stopped walking. Getting up is quicker than going down, so
+    //     the visitor's input is answered at once.
+    const petReady = petting && this.dog?.readyToBePetted && !this.running && Math.abs(this.speed) < 0.05;
+    this.petWeight = damp(this.petWeight, petReady ? 1 : 0, petReady ? PET.in : PET.out, dt);
+    if (this.petWeight > 0.001 && this.dog) this.crouchAndPet(petHand);
+  }
+
+  /**
+   * Step 5b. Lower the hips with both feet held where they were (two-bone
+   * leg IK, knees forward), lean toward the dog, then put the near palm on
+   * the top of its head (the same arm solver as the catch) and turn the
+   * palm to face down. Blended by `petWeight` (smoothstep, so it eases in
+   * and out of the pose).
+   */
+  crouchAndPet(s) {
+    const { tmp } = this;
+    const x = this.petWeight;
+    const w = x * x * (3 - 2 * x);
+    const b = this.bones;
+
+    // Feet before the crouch: these stay put.
+    for (const side of ['L', 'R']) {
+      b[`foot${side}`].getWorldPosition(tmp.feet[side].p);
+      b[`foot${side}`].getWorldQuaternion(tmp.feet[side].q);
+    }
+
+    b.hips.position.y -= PET.drop * w;
+    b.spine.rotateX(PET.lean * w);
+    b.chest.rotateX(PET.lean * 0.5 * w);
+    // rotateZ turns +y toward -x, so a dog on +x needs a negative roll.
+    b.chest.rotateZ(-this.petSide * PET.roll * w);
+    this.group.updateMatrixWorld(true);
+
+    for (const side of ['L', 'R']) {
+      this.reachLeg(side, tmp.feet[side].p);
+      // Keep the sole flat: give the foot back its old world rotation.
+      const foot = b[`foot${side}`];
+      foot.parent.getWorldQuaternion(tmp.qp);
+      foot.quaternion.copy(tmp.qp.invert().multiply(tmp.feet[side].q));
+    }
+    this.group.updateMatrixWorld(true);
+
+    // The stroke: along the way the dog faces, from its brow to the back of
+    // its head and back, lifting a little at the ends.
+    const phase = Math.sin(this.time * Math.PI * 2 * PET.strokeHz);
+    const dogYaw = this.dog.yaw;
+    this.dog.headTop(tmp.petAim);
+    tmp.petAim.x += Math.sin(dogYaw) * (PET.strokeAmp * phase - 0.01);
+    tmp.petAim.z += Math.cos(dogYaw) * (PET.strokeAmp * phase - 0.01);
+    tmp.petAim.y += PET.palmLift + 0.006 * phase * phase;
+    this.reachArm(s, tmp.petAim, w);
+
+    // Palm down. The palm faces her body in the bind pose (src/hand.js: w
+    // points inward), so in the hand's own frame its normal is -x on the
+    // left hand and +x on the right. Twist the hand about the forearm until
+    // that normal points at the floor.
+    const hand = b[`hand${s}`];
+    hand.updateMatrixWorld(true);
+    b[`lowerArm${s}`].getWorldPosition(tmp.e);
+    hand.getWorldPosition(tmp.h);
+    const axis = tmp.c.subVectors(tmp.h, tmp.e).normalize();
+    hand.getWorldQuaternion(tmp.q);
+    const n = tmp.n.set(s === 'L' ? -1 : 1, 0, 0).applyQuaternion(tmp.q);
+    const down = tmp.d.set(0, -1, 0);
+    n.addScaledVector(axis, -n.dot(axis));
+    down.addScaledVector(axis, -down.dot(axis));
+    if (n.lengthSq() > 1e-6 && down.lengthSq() > 1e-6) this.turnBone(hand, n.normalize(), down.normalize(), w);
+  }
+
+  /** Two-bone leg IK: put the ankle on `aim`, knee forward and a little out. */
+  reachLeg(s, aim) {
+    const { a, e, h, c, pole } = this.tmp;
+    const upper = this.bones[`upperLeg${s}`];
+    const lower = this.bones[`lowerLeg${s}`];
+    const foot = this.bones[`foot${s}`];
+    upper.getWorldPosition(a);
+    lower.getWorldPosition(e);
+    foot.getWorldPosition(h);
+    const lenA = a.distanceTo(e);
+    const lenB = e.distanceTo(h);
+    const toAim = c.subVectors(aim, a);
+    const dist = clamp(toAim.length(), Math.abs(lenA - lenB) + 0.005, (lenA + lenB) * 0.999);
+    const dir = toAim.normalize();
+    pole.set(s === 'L' ? 0.2 : -0.2, 0, 1).applyQuaternion(this.group.quaternion);
+    pole.addScaledVector(dir, -pole.dot(dir)).normalize();
+    const cosA = clamp((lenA * lenA + dist * dist - lenB * lenB) / (2 * lenA * dist), -1, 1);
+    const sinA = Math.sqrt(1 - cosA * cosA);
+    const kneeDir = pole.multiplyScalar(sinA).addScaledVector(dir, cosA);
+    this.turnBone(upper, e.sub(a).normalize(), kneeDir, 1);
+    upper.updateMatrixWorld(true);
+    lower.getWorldPosition(e);
+    foot.getWorldPosition(h);
+    const goal = c.copy(aim).sub(e).normalize();
+    this.turnBone(lower, h.sub(e).normalize(), goal, 1);
+    lower.updateMatrixWorld(true);
   }
 
   /**

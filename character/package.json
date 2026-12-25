@@ -10,7 +10,8 @@
     "prepare-lowpoly": "node scripts/prepare-lowpoly.mjs",
     "prepare-dog": "node scripts/prepare-dog.mjs",
     "hero-check": "node scripts/hero-check.mjs",
-    "catch-check": "node scripts/catch-check.mjs"
+    "catch-check": "node scripts/catch-check.mjs",
+    "extras-check": "node scripts/extras-check.mjs"
   },
   "license": "UNLICENSED",
   "type": "module",

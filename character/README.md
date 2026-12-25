@@ -120,6 +120,7 @@ npm run render   # review renders -> renders/ (not committed) + the still image
 npm run dev      # preview page with clip buttons and a turntable
 npm run hero-check  # SB-11: drive the built site (run `npm run build` at the repo root first)
 npm run catch-check # SB-24: the two-handed catch on the built site, with a video -> renders/catch/
+npm run extras-check # SB-15: dog, fish and petting on the built site, with a video -> renders/extras/
 ```
 
 `prepare-lowpoly` scales the download to 1.20 m, puts the feet on y = 0,
@@ -164,6 +165,46 @@ source of the model.
   the visitor asks for still plays.
 - **Paused** while the hero is off screen.
 
+## Husky, balloon fish and petting (SB-15)
+
+Code only, in the repository root: `app/character/dog.js`, `app/character/fish.js`,
+and step 5 of `app/character/controller.js`. No model file changed: the dog is
+`public/dog.glb` from SB-12 with its `idle`, `sit` and `follow` clips, the fish
+are built in code, and the petting is a procedural pose on the human's
+existing bones (no new clip). `scripts/copy-character.mjs` now copies
+`dog.glb` to `public/character/` as well.
+
+- **Dog follows the cursor** (mouse in the hero only, like her chase): it
+  walks along the floor 0.12 m in front of her, comes further forward when it
+  passes her, and stops on the cursor's side of her, at least 0.24 m from
+  her centre. If she stands near an edge and there is no room on that side,
+  it stays on her other side. It never leaves the visible floor (half-width
+  minus 0.27 m). It sits once it has arrived and the mouse has rested for
+  1 s, and stands up before walking off again. Its head turns toward the
+  cursor. On load it trots in from the right edge to its spot beside her.
+- **Balloon fish:** three foil puffer fish behind her (one instanced mesh for
+  the bodies, one for the eyes, one line set for the strings; a painted
+  chrome matcap, no reflections). Each drifts on a soft spring around its
+  home, floats away when the pointer comes within 0.30 m, drifts back once it
+  goes, and keeps clear of her head. They float up out of the picture when
+  she travels to Info, and come back with her.
+- **Petting:** after 8 s without input (pointer, keys, wheel, scroll, touch)
+  in the hero, she picks a side (toward the middle of the picture), the dog
+  trots there and sits facing her, and she turns to it, crouches (hips
+  0.085 m lower, two-bone leg IK keeps both feet on the floor), leans in and
+  strokes the top of its head with the near hand, palm turned down. Any
+  input ends it at once; she is back up in about 0.5 s.
+- **SB-14 travel:** the dog trots in place beside her while she runs and sits
+  with her at Info. No following, petting or fleeing during travel or `sit`.
+- **Reduced motion:** the dog sits still beside her and the fish hang still
+  at home. No following, drifting or petting.
+- **Slow devices:** after a 2 s warm-up the frame rate is measured in 2 s
+  windows. A window under 45 fps removes the fish; the next one removes the
+  dog. Nothing is put back during the visit, and nothing here touches her.
+  `?extras=0|1|2` fixes the level for testing.
+- `npm run extras-check` (after `npm run build` at the root) drives the built
+  site through each acceptance criterion, with a clip, into `renders/extras/`.
+
 ## Known limits
 
 - The cap's logos are removed (the founder's choice). Close up, at a
@@ -186,6 +227,11 @@ source of the model.
   trousers flaps outward.
 - Skin weights are rule-based (by height and distance to the bones), not
   painted; the bag follows the hips and chest rigidly.
+- SB-15: on narrow screens (768 px, phones) the dog's spot beside her
+  overlaps her trouser leg; it sits in front of it, so nothing cuts through,
+  but the two read as one group. While petting, her free hand just hangs.
+  The petting hand is a rigid built hand, so it lies on the fur rather than
+  sinking into it.
 - Not tested on a real phone. Frame rate (60 fps) was measured only in
   headless Chrome on an Apple M3 Pro at 1280 x 800.
 
