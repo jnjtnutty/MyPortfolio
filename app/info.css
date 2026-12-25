@@ -27,3 +27,19 @@
   .info-profile, .info-details { grid-template-columns: 1fr; }
   .info-profile > img { max-width: 28rem; }
 }
+
+.info-body { min-width: 0; }
+.info-heading { display: flex; justify-content: space-between; align-items: end; }
+.arrival-seat, .contact-seat { width: min(42%, 180px); height: clamp(150px, 24vw, 180px); pointer-events: none; }
+.info nav { position: relative; }
+.contact-seat { position: absolute; bottom: 0; right: 0; }
+.seat-rail { display: none; pointer-events: none; }
+@media (min-width: 62rem) {
+  .info { display: grid; grid-template-columns: minmax(0, 1fr) 200px; gap: var(--space); }
+  .seat-rail { display: block; }
+  .rail-seat { height: 220px; position: sticky; top: calc(50svh - 110px); }
+  .contact-seat, .arrival-seat { display: none; }
+}
+@media (min-width: 75rem) {
+  .info { grid-template-columns: minmax(0, 1fr) 240px; }
+}
