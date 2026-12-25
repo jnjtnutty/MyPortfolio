@@ -9,13 +9,16 @@
 //   1. Reset every bone to its rest pose, then let the clips (idle, run,
 //      wave) write their keys with `mixer.update()`.
 //   2. Chase: in the hero, with a mouse, the figure runs along the floor
-//      toward the pointer and stops under it. The `run` clip runs in place;
-//      the distance is covered here by moving the wrapper group.
+//      toward the pointer and stops when it is within an arm's reach at her
+//      side. The `run` clip runs in place; the distance is covered here by
+//      moving the wrapper group.
 //   3. Look: chest, head (and eyes, when the model has movable eyes) turn
 //      toward the pointer, each with more delay than the one before.
-//   4. Catch (SB-24): standing near the pointer, BOTH arms reach for it with
-//      open hands, one each side of it, and the fingers close around it when
-//      the hands get there. When it moves away the hands open and relax.
+//   4. Catch (SB-24): standing near the pointer, she reaches for it with open
+//      hands and closes them on it. Pointer at her side: the arm on that side
+//      (as in the SB-11 demo). Pointer over the middle of her body: both
+//      arms, one hand each side of it. When it moves away the hands open and
+//      relax.
 //
 // Steps 3 and 4 are offsets added AFTER the mixer, otherwise the clip would
 // overwrite them. All smoothing is time-based (`damp`), so it moves at the
@@ -67,8 +70,12 @@ const LEAVE_DELAY = 1.0;
 const RUN = {
   maxSpeed: 0.85,
   accel: 6, // lambda for the speed
-  start: 0.12, // start running when the pointer is this far away (m)
+  start: 0.12, // start running when the goal is this far away (m)
   stop: 0.03, // ...and stop this close
+  // Chasing: stop with the pointer this far to her side, inside one arm's
+  // reach, so she can catch it one-handed (the founder on SB-24: "use one
+  // hand like the first demo"). She sets off again once it is 0.28 m away.
+  arrive: 0.16,
   // Keep her inside the frame: the cap brim sticks out on her right and a
   // reaching arm adds 0.2 m on either side. Measured on the 1440 px renders.
   margin: 0.45,
@@ -78,25 +85,35 @@ const RUN = {
 
 // Catch (SB-24). The arms are short (shoulder to palm about 0.25 m), so
 // "near" is generous: she starts reaching for a pointer up to half a metre
-// from the point between her shoulders and roughly in front of her, and her
-// hands close only when they actually get to it.
+// from the shoulder (one hand) or from between the shoulders (both hands),
+// and her hands close only when they actually get to it.
 const REACH = {
-  radius: 0.5, // start reaching within this distance of the chest (m)
-  front: 0.3, // ...and when the pointer is at most this far to either side
+  radius: 0.5, // start reaching within this distance (m)
+  // Both hands when the pointer is within `centre` of the middle of her
+  // body (about half her chest's width on screen); one hand once it is
+  // further than centre + `centreHysteresis` to a side. In between she keeps
+  // what she was doing, so the choice does not flicker.
+  centre: 0.07,
+  centreHysteresis: 0.03,
   lambda: 5, // how quickly the arms go out and come back
-  // The cursor sits between the palms: each hand aims this far to its side
-  // of it, and this far in front of her body (the pointer plane at z = 0.06
-  // is inside the torso, and hands there would sink into her chest).
+  // Both hands: the cursor sits between the palms, each hand this far to
+  // its side of it, and this far in front of her body (the pointer plane at
+  // z = 0.06 is inside the torso, and hands there would sink into her chest).
   halfGap: 0.045,
   minFront: 0.17,
-  // Never aim higher than about her chin. Straight up is almost a half-turn
-  // from the hanging arm, and blending into or out of it swung both arms
-  // out sideways (seen in the first catch video).
+  // Never aim both hands higher than about her chin. Straight up is almost
+  // a half-turn from the hanging arm, and blending into or out of it swung
+  // both arms out sideways (seen in the first catch video).
   maxHeight: 0.72,
+  // One hand, at her side: the palm goes onto the cursor itself, only a
+  // little in front of the body, and may reach up beside her head, as the
+  // SB-11 arm did.
+  oneFront: 0.08,
+  oneMaxHeight: 1.05,
   // The palm's centre, measured along the hand from the wrist joint.
   palm: 0.045,
-  // Close when both palms are this close to their aim points; let go when
-  // either is further than `release` (hysteresis, so it does not flicker).
+  // Close when every reaching palm is this close to its aim point; let go
+  // when one is further than `release` (hysteresis, so it does not flicker).
   catch: 0.05,
   release: 0.08,
 };
@@ -166,10 +183,11 @@ export class CharacterController {
     this.waveWeight = 0;
     this.yaw = FRAMING.homeYaw;
     this.look = { eyes: { yaw: 0, pitch: 0 }, head: { yaw: 0, pitch: 0 }, chest: { yaw: 0, pitch: 0 } };
-    this.reach = 0; // how far both arms are out, 0..1
+    this.reach = { L: 0, R: 0 }; // how far each arm is out, 0..1
+    this.hands = 'both'; // which hands catch: 'both', 'L' (her left, +x) or 'R'
     this.caught = false;
     this.grip = { L: 0, R: 0 };
-    this.aimLocal = new THREE.Vector3(0, 0.45, 0.2); // where both hands aim, in her frame
+    this.aimLocal = new THREE.Vector3(0, 0.45, 0.2); // where the hands aim, in her frame
     // Finger bones and their curl axes, per side. A model without finger
     // bones (the SB-23 file) simply gets no grip.
     this.fingers = {};
@@ -266,7 +284,15 @@ export class CharacterController {
     const area = Math.max(0, this.halfWidth - RUN.margin);
     // Without a chase she walks back home, except with reduced motion, where
     // nothing moves at all.
-    const goal = chase ? clamp(P.x, -area, area) : (this.reducedMotion ? this.x : 0);
+    // Chasing, she runs to a spot one arm's reach (`arrive`) short of the
+    // pointer, on the side she comes from, so it ends up at her side; a
+    // pointer already that close needs no step at all.
+    let goal;
+    if (chase) {
+      const d = P.x - this.x;
+      const beside = clamp(P.x - Math.sign(d) * RUN.arrive, -area, area);
+      goal = this.running || Math.abs(d) > RUN.arrive + RUN.start ? beside : this.x;
+    } else goal = this.reducedMotion ? this.x : 0;
     const gap = goal - this.x;
     if (!this.running && Math.abs(gap) > RUN.start && !waving && !this.reducedMotion) this.running = true;
     if (this.running && (Math.abs(gap) < RUN.stop || waving)) this.running = false;
@@ -347,21 +373,30 @@ export class CharacterController {
     add(this.bones.eyeL, this.look.eyes);
     add(this.bones.eyeR, this.look.eyes);
 
-    // 4. Catch. Both arms, only when standing still in the hero with a
-    //    mouse, never during a wave, with reduced motion (tracking is off),
-    //    or while SB-14 has the chase switched off (scroll animations and
-    //    `sit`).
+    // 4. Catch, only when standing still in the hero with a mouse, never
+    //    during a wave, with reduced motion (tracking is off), or while
+    //    SB-14 has the chase switched off (scroll animations and `sit`).
     this.group.updateMatrixWorld(true);
     const canReach = tracking && p.active && p.inHero && !p.touch && this.chaseEnabled
       && !waving && this.runWeight < 0.15;
+
+    // One hand or both: by how far the pointer is from the middle of her
+    // body, across the screen.
+    const dx = P.x - this.x;
+    if (Math.abs(dx) < REACH.centre) this.hands = 'both';
+    else if (Math.abs(dx) > REACH.centre + REACH.centreHysteresis) this.hands = dx > 0 ? 'L' : 'R';
+    const both = this.hands === 'both';
+
     let near = false;
     if (canReach) {
       this.bones.upperArmL.getWorldPosition(tmp.a);
       this.bones.upperArmR.getWorldPosition(tmp.b);
-      tmp.c.addVectors(tmp.a, tmp.b).multiplyScalar(0.5);
-      near = tmp.c.distanceTo(P) < REACH.radius && Math.abs(P.x - this.x) < REACH.front;
+      if (both) tmp.c.addVectors(tmp.a, tmp.b).multiplyScalar(0.5);
+      else tmp.c.copy(this.hands === 'L' ? tmp.a : tmp.b);
+      near = tmp.c.distanceTo(P) < REACH.radius;
     }
-    this.reach = damp(this.reach, near ? 1 : 0, REACH.lambda, dt);
+    const active = (s) => near && (both || this.hands === s);
+    for (const s of ['L', 'R']) this.reach[s] = damp(this.reach[s], active(s) ? 1 : 0, REACH.lambda, dt);
 
     // Aim point in her own frame, updated only while the pointer is near:
     // when it leaves, her hands come down from where they were rather than
@@ -370,35 +405,41 @@ export class CharacterController {
     // forward), so on screen it stays exactly under the cursor.
     if (near) {
       const t = this.aimLocal;
+      const front = both ? REACH.minFront : REACH.oneFront;
       t.copy(P);
       this.group.worldToLocal(t);
-      if (t.z < REACH.minFront) {
+      if (t.z < front) {
         tmp.e.copy(tmp.ray.ray.origin);
         this.group.worldToLocal(tmp.e); // camera, in her frame
         tmp.h.subVectors(t, tmp.e); // ray direction, in her frame
-        t.copy(tmp.e).addScaledVector(tmp.h, (REACH.minFront - tmp.e.z) / tmp.h.z);
+        t.copy(tmp.e).addScaledVector(tmp.h, (front - tmp.e.z) / tmp.h.z);
       }
-      t.y = Math.min(t.y, REACH.maxHeight);
+      t.y = Math.min(t.y, both ? REACH.maxHeight : REACH.oneMaxHeight);
     }
 
-    if (this.reach > 0.001) {
-      // One aim point each side of the cursor, back in world space.
-      for (const s of ['L', 'R']) {
-        tmp.aim[s].copy(this.aimLocal);
-        tmp.aim[s].x += (s === 'L' ? 1 : -1) * REACH.halfGap;
-        this.group.localToWorld(tmp.aim[s]);
-      }
-      let worst = 0;
-      for (const s of ['L', 'R']) worst = Math.max(worst, this.reachArm(s, tmp.aim[s], this.reach));
-      // Caught once both palms are there and the arms are (nearly) all the
-      // way out; let go when either palm drifts off.
-      if (!this.caught && this.reach > 0.9 && worst < REACH.catch) this.caught = true;
-      else if (this.caught && (worst > REACH.release || !near)) this.caught = false;
-    } else this.caught = false;
-
-    // Fingers: open while reaching, closed when caught, relaxed otherwise.
-    const want = this.caught ? GRIP.caught : (near ? GRIP.reaching * this.reach : 0);
+    // Each arm that is out: both hands one each side of the cursor, a single
+    // hand right on it.
+    let worst = 0;
+    let anyOut = false;
     for (const s of ['L', 'R']) {
+      if (this.reach[s] <= 0.001) continue;
+      anyOut = true;
+      tmp.aim[s].copy(this.aimLocal);
+      if (both) tmp.aim[s].x += (s === 'L' ? 1 : -1) * REACH.halfGap;
+      this.group.localToWorld(tmp.aim[s]);
+      const off = this.reachArm(s, tmp.aim[s], this.reach[s]);
+      if (active(s)) worst = Math.max(worst, this.reach[s] > 0.9 ? off : Infinity);
+    }
+    // Caught once every reaching palm is there; let go when one drifts off,
+    // the pointer leaves, or she switches between one and two hands.
+    const reaching = near && anyOut;
+    if (!this.caught && reaching && worst < REACH.catch) this.caught = true;
+    else if (this.caught && (!reaching || worst > REACH.release)) this.caught = false;
+
+    // Fingers: open while reaching, closed when caught, relaxed otherwise
+    // (and always relaxed on a hand that is not catching).
+    for (const s of ['L', 'R']) {
+      const want = active(s) ? (this.caught ? GRIP.caught : GRIP.reaching * this.reach[s]) : 0;
       const g = this.grip[s];
       this.grip[s] = damp(g, want, want > g ? GRIP.close : GRIP.open, dt);
       if (Math.abs(this.grip[s]) < 0.001) continue;
