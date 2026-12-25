@@ -175,7 +175,7 @@ window.__char = {
     character.traverse((o) => { if (o.isBone) { o.position.copy(o.userData.restP); o.quaternion.copy(o.userData.restQ); } });
     for (const n of ['lidL', 'lidR']) {
       const lid = character.getObjectByName(n);
-      lid.scale.copy(lid.userData.restS);
+      if (lid) lid.morphTargetInfluences[0] = 0; // no lids with painted eyes
     }
     if (name) {
       const a = actions[name];
@@ -227,6 +227,5 @@ window.__char = {
 };
 character.traverse((o) => {
   if (o.isBone) { o.userData.restP = o.position.clone(); o.userData.restQ = o.quaternion.clone(); }
-  if (o.name === 'lidL' || o.name === 'lidR') o.userData.restS = o.scale.clone();
 });
 window.__charReady = true;

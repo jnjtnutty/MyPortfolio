@@ -1,17 +1,16 @@
 {
   "name": "portfolio-character",
   "version": "1.0.0",
-  "description": "Rigged 3D chibi character for the portfolio hero (SB-12): the founder's Meshy model, rigged and animated in three.js",
+  "description": "Rigged 3D chibi character for the portfolio hero (SB-12, replaced on SB-23): the founder's low-poly Meshy model, rigged and animated in three.js",
   "scripts": {
     "dev": "vite",
-    "prepare-mesh": "node scripts/prepare-mesh.mjs",
     "export": "node scripts/export.mjs",
     "verify": "node scripts/verify.mjs",
     "render": "node scripts/render.mjs",
-    "apply-texture": "node scripts/apply-texture.mjs",
+    "prepare-lowpoly": "node scripts/prepare-lowpoly.mjs",
     "prepare-dog": "node scripts/prepare-dog.mjs"
   },
-  "license": "CC-BY-4.0",
+  "license": "UNLICENSED",
   "type": "module",
   "dependencies": {
     "three": "^0.188.0"

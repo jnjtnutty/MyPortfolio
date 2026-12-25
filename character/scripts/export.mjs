@@ -2,7 +2,7 @@
 // Build the GLB: export in headless Chrome, then compress with glTF-Transform
 // ==============================================================================
 //
-//   npm run export
+//   npm run export [-- pattaraporn | dog]
 //
 // 1. Start Vite and open export.html in headless Chrome (GLTFExporter needs
 //    browser APIs that plain Node does not have).
@@ -25,10 +25,14 @@ const dir = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(dir, '..');
 // Each export: page function -> file name. The human and the dog are
 // separate files so the page can place and animate them independently.
-const EXPORTS = [
+// Pass names to export only some (`npm run export -- pattaraporn`): SB-23
+// replaced the human and left the dog file untouched.
+const ALL_EXPORTS = [
   ['exportCharacter', 'pattaraporn'],
   ['exportDog', 'dog'],
 ];
+const wanted = process.argv.slice(2);
+const EXPORTS = wanted.length ? ALL_EXPORTS.filter(([, name]) => wanted.includes(name)) : ALL_EXPORTS;
 
 const server = await createServer({ root, logLevel: 'error', server: { port: 5178, strictPort: true } });
 await server.listen();
@@ -44,11 +48,8 @@ try {
     await mkdir(path.dirname(rawPath), { recursive: true });
     await writeFile(rawPath, Buffer.from(base64, 'base64'));
   }
-  // The eye openings fitted to Meshy's painted eyes (src/character.js).
-  const openings = await page.evaluate(() => window.eyeOpenings);
-  for (const [side, o] of Object.entries(openings ?? {})) {
-    console.log(`eye ${side}: ${o.fitted ? 'fitted' : 'default'} cx ${o.cx.toFixed(4)} cy ${o.cy.toFixed(4)} hw ${o.hw.toFixed(4)} hh ${o.hh.toFixed(4)}`);
-  }
+  // The eyeball spheres fitted to Meshy's painted eyes (src/character.js).
+  console.log('eyes', JSON.stringify(await page.evaluate(() => window.eyeReport)));
 } finally {
   await browser.close();
   await server.close();

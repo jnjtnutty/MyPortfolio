@@ -6,13 +6,15 @@
 // (mouse-follow) and any replacement model rely on them, so do not rename.
 //
 // Units are meters, feet at y = 0, facing +Z. "L" is the character's left,
-// which is +X. The figure is the founder's Meshy chibi model, 1.20 m tall
-// with the cap, about 2.5 heads tall.
+// which is +X. The figure is the founder's low-poly Meshy model (SB-23),
+// 1.20 m tall with the cap, about 2.3 heads tall.
 //
-// Joint positions were measured on the prepared mesh (src/assets/
-// chibi-textured.glb): limb cross-section centres for arms and legs, the chin
-// line for the neck. The arms hang in the model's own relaxed pose, so every
-// bone has an identity rest rotation and clips are plain offsets from it.
+// Joint positions were measured on gridded front and side x-ray renders of
+// the prepared mesh (src/assets/lowpoly-base.glb): limb centre lines for arms
+// and legs (the arms checked on horizontal slices of the mesh), the chin
+// line (0.69 m) for the head, the collar for the neck.
+// The arms hang in the model's own relaxed pose, so every bone has an
+// identity rest rotation and clips are plain offsets from it.
 
 import * as THREE from 'three';
 
@@ -27,27 +29,27 @@ export const BONE_NAMES = [
 // [name, parent, joint position in WORLD space at bind pose]
 // Right-side joints mirror the left ones in x.
 const LEFT = [
-  ['shoulderL', 'chest', [0.06, 0.6, -0.02]],
-  ['upperArmL', 'shoulderL', [0.15, 0.585, -0.03]],
-  ['lowerArmL', 'upperArmL', [0.195, 0.45, -0.04]],
-  ['handL', 'lowerArmL', [0.208, 0.345, -0.035]],
-  ['upperLegL', 'hips', [0.085, 0.38, 0]],
-  ['lowerLegL', 'upperLegL', [0.095, 0.21, 0]],
-  ['footL', 'lowerLegL', [0.085, 0.075, -0.02]],
+  ['shoulderL', 'chest', [0.04, 0.555, -0.02]],
+  ['upperArmL', 'shoulderL', [0.125, 0.5, -0.04]],
+  ['lowerArmL', 'upperArmL', [0.183, 0.41, -0.045]],
+  ['handL', 'lowerArmL', [0.212, 0.325, -0.04]],
+  ['upperLegL', 'hips', [0.07, 0.35, -0.01]],
+  ['lowerLegL', 'upperLegL', [0.078, 0.19, -0.02]],
+  ['footL', 'lowerLegL', [0.08, 0.068, -0.03]],
 ];
 const mirror = ([name, parent, [x, y, z]]) => [name.replace(/L$/, 'R'), parent.replace(/L$/, 'R'), [-x, y, z]];
 
 export const JOINTS = [
   ['root', null, [0, 0, 0]],
-  ['hips', 'root', [0, 0.4, 0]],
-  ['spine', 'hips', [0, 0.46, 0]],
-  ['chest', 'spine', [0, 0.53, -0.01]],
-  ['neck', 'chest', [0, 0.62, -0.01]],
-  ['head', 'neck', [0, 0.675, 0]],
+  ['hips', 'root', [0, 0.37, -0.01]],
+  ['spine', 'hips', [0, 0.43, -0.01]],
+  ['chest', 'spine', [0, 0.5, -0.015]],
+  ['neck', 'chest', [0, 0.605, -0.015]],
+  ['head', 'neck', [0, 0.675, -0.02]],
   // Eye pivots are the centres of the eyeball spheres. character.js replaces
-  // these defaults with the socket positions found by prepare-mesh.mjs.
-  ['eyeL', 'head', [0.082, 0.844, 0.05]],
-  ['eyeR', 'head', [-0.082, 0.844, 0.05]],
+  // these defaults with the pivots it fits to Meshy's painted eyes.
+  ['eyeL', 'head', [0.07, 0.84, 0.04]],
+  ['eyeR', 'head', [-0.07, 0.84, 0.04]],
   ...LEFT,
   ...LEFT.map(mirror),
 ];

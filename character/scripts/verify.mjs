@@ -18,7 +18,7 @@ import { BONE_NAMES } from '../src/rig.js';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const glb = path.join(root, 'public/pattaraporn.glb');
 const REQUIRED_CLIPS = ['idle', 'wave', 'sit'];
-const MAX_BYTES = 5 * 1024 * 1024;
+const MAX_BYTES = 5_000_000; // SB-23: "under 5,000,000 bytes"
 
 const server = await createServer({ root, logLevel: 'error', server: { port: 5179, strictPort: true } });
 await server.listen();
@@ -48,7 +48,7 @@ const result = {
     missingBones,
     allClipsPresent: missingClips.length === 0,
     missingClips,
-    underFiveMB: bytes <= MAX_BYTES,
+    underFiveMB: bytes < MAX_BYTES,
   },
 };
 console.log(JSON.stringify(result, null, 2));

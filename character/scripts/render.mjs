@@ -92,8 +92,7 @@ try {
     [await shot(face, f('face-tq.png'), { view: 'faceThreeQuarter' }), 'Face, three-quarter'],
     [await shot(face, f('face-side.png'), { view: 'faceSide' }), 'Face, side'],
   ];
-  // A closed-eye frame, so the blink lids are visible.
-  faces.push([await shot(face, f('face-blink.png'), { view: 'face', clip: 'idle', t: 1.48 }), 'Blink (idle, 1.48 s)']);
+  // No closed-eye frame: the painted eyes (SB-23, option B) do not blink.
   await sheet(path.join(out, 'face.png'), faces, 4, 420, 420, 'Face close-ups');
 
   // ---- Look limits (from src/limits.js) ---------------------------------------
