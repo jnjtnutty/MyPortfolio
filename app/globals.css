@@ -62,3 +62,25 @@ footer { padding: var(--space) var(--gutter); font-size: .875rem; }
   }
   .character-stage { order: -1; height: 50svh; }
 }
+
+/* SB-11: the live 3D canvas lies over the still image and fades in once it
+   has drawn a matching frame; then the image fades out underneath. */
+.character-stage { cursor: pointer; }
+.character-stage canvas { opacity: 0; transition: opacity .5s ease; }
+.character-stage img { transition: opacity .5s ease .4s; }
+.character-stage.is-live canvas { opacity: 1; }
+.character-stage.is-live img { opacity: 0; }
+.say-hi {
+  margin-top: 1.5rem;
+  padding: .75rem 1.5rem;
+  border: 0;
+  border-radius: 999px;
+  background: var(--tomato);
+  color: var(--navy);
+  font: 700 1.1875rem var(--body); /* 19px bold: "large text", so navy on tomato (4.0:1) passes AA */
+  cursor: pointer;
+}
+.say-hi[hidden] { display: none; }
+@media (prefers-reduced-motion: reduce) {
+  .character-stage canvas, .character-stage img { transition: none; }
+}

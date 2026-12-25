@@ -16,7 +16,7 @@ what was generated and what was built by hand.
 
 | Made by Meshy | Built here (this folder) |
 | --- | --- |
-| Human: body, hair, cap (with its logos), clothes, bag, hands and shoes as one textured mesh (10,000 triangles, 2048 px texture, eyes painted into the texture) | Scale to 1.20 m with feet at y = 0, the cap's logos removed (the painted NY and New Era flag repainted with the cap's black, the raised NY smoothed into the cap), texture re-encoded to JPEG and reduced to 1024 px, the 22-bone skeleton and skin weights, the `idle`, `wave` and `sit` clips, export and compression |
+| Human: body, hair, cap (with its logos), clothes, bag, hands and shoes as one textured mesh (10,000 triangles, 2048 px texture, eyes painted into the texture) | Scale to 1.20 m with feet at y = 0, the cap's logos removed (the painted NY and New Era flag repainted with the cap's black, the raised NY smoothed into the cap), texture re-encoded to JPEG and reduced to 1024 px, the 22-bone skeleton and skin weights, the `idle`, `wave`, `sit` and `run` clips, export and compression |
 | Dog: the husky in a hoodie, one textured mesh (1.85 M triangles) | Reduction to 30 k triangles, scale to 0.50 m, texture to 1024 px, Meshy's 5.4 MB of per-face metadata removed, a 14-bone skeleton and skin weights, the `idle`, `sit` and `follow` clips (`src/dog.js`) |
 
 ## Files the site uses
@@ -50,6 +50,7 @@ lowerLegL, footL, upperLegR, lowerLegR, footR`
 | `idle` | 4.0 s | repeat | Breathing, weight shift, head drift. Seamless. No blinks (painted eyes). |
 | `wave` | 2.2 s | once | Right hand. Ignore repeat triggers while it plays. |
 | `sit` | 1.2 s | once, clamp | Ends seated on a seat about 0.21 m high. The seat is not included. |
+| `run` | 0.6 s | repeat | SB-11. Running in place, two steps per loop, no root motion: the page moves and turns the figure. At timeScale 1 it matches 0.85 m/s. |
 
 **Eyes: painted, no blink.** The founder chose (SB-23, option B) to keep
 the eyes exactly as Meshy painted them into the face texture. They do not
@@ -101,12 +102,38 @@ npm run export -- pattaraporn  # export only the human (leaves dog.glb alone)
 npm run verify   # load the GLB in an empty scene: bones, clips, size < 5,000,000 bytes
 npm run render   # review renders -> renders/ (not committed) + the still image
 npm run dev      # preview page with clip buttons and a turntable
+npm run hero-check  # SB-11: drive the built site (run `npm run build` at the repo root first)
 ```
 
 `prepare-lowpoly` scales the download to 1.20 m, puts the feet on y = 0,
 removes the cap logos and re-encodes its texture; the rest of the pipeline reads only
 `src/assets/lowpoly-base.glb`, so the Meshy download is never needed in the
 repository.
+
+## On the page (SB-11)
+
+`app/character/controller.js` (repository root) drives the figure in the
+hero; `app/character/canvas.js` and `app/hero-character.js` are the React
+glue. `npm run dev` / `npm run build` at the root copy `public/pattaraporn.glb`
+from here to `public/character/` (git-ignored), so this folder stays the only
+source of the model.
+
+- **Follow:** chest, then head turn toward the pointer anywhere on the page
+  (time constants 0.5 s and 0.25 s), inside the limits below. The eye layer
+  exists but its limits are 0 (painted eyes).
+- **Chase and reach (hero only, mouse only):** she runs along the floor
+  toward the pointer and stops under it, within the visible width of the
+  character frame minus 0.45 m on each side (about ±0.22 m at 1440 px wide,
+  almost nothing at 768 px). Standing within 0.5 m of the pointer, the arm on
+  that side stretches toward it; when the fist reaches it, the wrist curls
+  ("catch"). Off with reduced motion, during a wave, and when
+  `controller.chaseEnabled` is false (for SB-14's scroll animations).
+- **Wave:** "Say hi" or a click on her. Presses during a wave are ignored.
+- **Touch:** a finger held down is followed (look only, no chase); with no
+  finger down she looks around slowly.
+- **Reduced motion:** the still bind pose; nothing follows or loops. A wave
+  the visitor asks for still plays.
+- **Paused** while the hero is off screen.
 
 ## Known limits
 
@@ -117,7 +144,9 @@ repository.
   the head and chest follow it. Up close they are a little softer than in
   Meshy's download, because the whole texture ships at 1024 px instead of
   2048 px.
-- Hands are the fists Meshy made; the wave is with a closed hand. A few
+- Hands are the fists Meshy made; the wave is with a closed hand, and the
+  SB-11 "catch" is a wrist curl. The founder's open hands with finger bones
+  (SB-23) are not built yet. A few
   small flecks can show at the armpit at the top of the wave.
 - In `sit` the trousers fold at the hip crease and a side strap of the
   trousers flaps outward.
