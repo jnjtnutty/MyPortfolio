@@ -7,6 +7,8 @@ export function mountJourney(stage, layer, journey, reduced, setOnScreen) {
   const hero = stage.closest('.hero');
   const work = document.querySelector('#work');
   const workSeat = work.querySelector('.work-seat');
+  const turntableLedge = work.querySelector('.turntable .top');
+  const standLedge = work.querySelector('.stand .top');
   const heading = document.querySelector('#info');
   const contact = document.querySelector('.info nav');
   const rail = document.querySelector('.seat-rail');
@@ -28,22 +30,23 @@ export function mountJourney(stage, layer, journey, reduced, setOnScreen) {
     const atContact = !wide() && gap >= 0 && first.bottom + gap / 2 <= 0;
     const infoSeat = atContact ? last : first;
     const marker = workSeat.getBoundingClientRect();
-    const remaining = work.getBoundingClientRect().bottom;
+    const secondLedge = workSeat.closest('.shelf')?.clientWidth - 48 < 700 ? standLedge : turntableLedge;
+    const remaining = (secondLedge || work).getBoundingClientRect().bottom - 8 - innerHeight * 0.4;
     const arrivalDistance = wide()
       ? rail.getBoundingClientRect().top - (innerHeight - stickySeat.offsetHeight) / 2
       : arrival.getBoundingClientRect().top - innerHeight * 0.4;
-    const distance = Math.max(1, arrivalDistance - remaining + innerHeight);
-    const toInfo = reduced ? 1 : gsap.utils.clamp(0, 1, (innerHeight - remaining) / distance);
+    const distance = Math.max(1, arrivalDistance - remaining);
+    const toInfo = reduced ? Number(heading.getBoundingClientRect().top <= innerHeight * 0.6) : gsap.utils.clamp(0, 1, -remaining / distance);
     const target = {
       left: mix(marker.left, infoSeat.left, toInfo),
-      top: mix(marker.top, infoSeat.top, toInfo),
+      top: mix(marker.top + marker.height * 0.055, infoSeat.top, toInfo),
       width: mix(marker.width, infoSeat.width, toInfo),
       height: mix(marker.height, infoSeat.height, toInfo),
       bottom: infoSeat.bottom,
     };
     if (reduced) {
-      const cut = Number(heading.getBoundingClientRect().top <= innerHeight * 0.6);
-      Object.assign(pose, { position: cut, shrink: cut, sit: cut, seat: cut });
+      const cut = Number(work.getBoundingClientRect().top <= innerHeight * 0.5);
+      Object.assign(pose, { position: cut, shrink: cut, sit: toInfo, seat: toInfo });
     }
     const scale = mix(1, Math.min(target.height / origin.height, target.width / Math.min(origin.width, origin.height * 0.75)), pose.shrink);
     const cx = mix(origin.left + origin.width / 2, target.left + target.width / 2, pose.position);
@@ -51,6 +54,7 @@ export function mountJourney(stage, layer, journey, reduced, setOnScreen) {
     layer.style.width = origin.width + 'px';
     layer.style.height = origin.height + 'px';
     layer.style.transform = 'translate(' + (cx - origin.width * scale / 2) + 'px,' + (cy - origin.height * scale / 2) + 'px) scale(' + scale + ')';
+    journey.onShelf = pose.position > 0.99 && toInfo === 0;
     journey.progress = pose.position;
     journey.sit = reduced ? pose.sit : gsap.utils.clamp(0, 1, (toInfo - 0.8) / 0.2);
     journey.seat = reduced ? pose.seat : gsap.parseEase('back.out(1.4)')(gsap.utils.clamp(0, 1, (toInfo - 0.85) / 0.15));

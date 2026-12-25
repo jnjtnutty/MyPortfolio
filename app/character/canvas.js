@@ -221,7 +221,7 @@ function Character({ journey, reducedMotion, onReady }) {
     const state = journey.current;
     controller.chaseEnabled = state.progress === 0;
     controller.sitProgress = state.sit;
-    controller.travelVelocity = !reducedMotion && state.progress > 0 && state.sit === 0
+    controller.travelVelocity = !state.onShelf && !reducedMotion && state.progress > 0 && state.sit === 0
       && performance.now() - state.lastMove < 150 ? state.velocity : 0;
     seat.current.visible = state.seat > 0;
     seat.current.scale.setScalar(state.seat);
@@ -250,11 +250,13 @@ function Character({ journey, reducedMotion, onReady }) {
         velocity: controller.travelVelocity,
       },
     });
+    if(extras.current.dog) extras.current.dog.group.visible = !state.onShelf;
     if (extras.current.fish) {
       // Her head's centre: the head bone is the chin pivot, the face's
       // middle about 0.18 m above it.
       const head = controller.bones.head.getWorldPosition(headCentre).setY(headCentre.y + 0.18);
       extras.current.fish.update(dt, camera, { ray: pointerRay, travel: state.progress, head });
+      if(state.onShelf) extras.current.fish.group.visible = false;
     }
 
     // Frame rate: drop one level of extras for each slow window. A long gap
