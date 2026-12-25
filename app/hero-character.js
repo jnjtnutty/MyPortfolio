@@ -9,10 +9,12 @@
 // has drawn a frame that matches the still. Only then does the image go.
 // If WebGL or the model fails, the image simply stays.
 
-import { Component, useEffect, useRef, useState } from 'react';
+import { Component, useLayoutEffect, useEffect, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import Image from 'next/image';
 import portrait from '../character/public/pattaraporn-still.png';
+
+import { mountJourney } from './character/journey';
 
 const CharacterCanvas = dynamic(() => import('./character/canvas'), { ssr: false });
 
@@ -27,6 +29,8 @@ class KeepStillOnError extends Component {
 
 export default function HeroCharacter() {
   const stage = useRef(null);
+  const layer = useRef(null);
+  const journey = useRef({ progress: 0, sit: 0, seat: 0, velocity: 0, waveDue: false });
   const [ready, setReady] = useState(false);
   const [onScreen, setOnScreen] = useState(true);
   const [reducedMotion, setReducedMotion] = useState(null);
@@ -41,14 +45,10 @@ export default function HeroCharacter() {
     return () => query.removeEventListener('change', update);
   }, []);
 
-  // Pause rendering while the hero is scrolled away (acceptance 6).
-  // TODO(SB-14): when the character moves into Info on scroll, keep
-  // rendering wherever she is visible; this observer only watches the hero.
-  useEffect(() => {
-    const observer = new IntersectionObserver(([entry]) => setOnScreen(entry.isIntersecting));
-    observer.observe(stage.current);
-    return () => observer.disconnect();
-  }, []);
+  useLayoutEffect(() => {
+    if (reducedMotion === null) return;
+    return mountJourney(stage.current, layer.current, journey.current, reducedMotion, setOnScreen);
+  }, [reducedMotion]);
 
   // Tell the "Say hi" button it can show, now that something can wave.
   useEffect(() => {
@@ -64,12 +64,14 @@ export default function HeroCharacter() {
       // A click on her waves, like "Say hi". The button is the keyboard route.
       onClick={() => window.dispatchEvent(new Event('character:wave'))}
     >
-      <Image src={portrait} alt="" fill preload sizes="(max-width: 760px) 100vw, 52vw" />
-      {reducedMotion !== null && (
-        <KeepStillOnError>
-          <CharacterCanvas active={onScreen} reducedMotion={reducedMotion} onReady={() => setReady(true)} />
-        </KeepStillOnError>
-      )}
+      <div className="character-layer" ref={layer}>
+        <Image src={portrait} alt="" fill preload sizes="(max-width: 760px) 100vw, 52vw" />
+        {reducedMotion !== null && (
+          <KeepStillOnError>
+            <CharacterCanvas journey={journey} active={onScreen} reducedMotion={reducedMotion} onReady={() => setReady(true)} />
+          </KeepStillOnError>
+        )}
+      </div>
     </div>
   );
 }

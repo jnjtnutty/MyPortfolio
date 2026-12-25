@@ -14,6 +14,7 @@
 import { Suspense, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { Canvas, useFrame, useLoader, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { CharacterController, FRAMING } from './controller';
@@ -22,12 +23,13 @@ import { CharacterController, FRAMING } from './controller';
 // build, so the character folder stays the single source of the model.
 const MODEL_URL = '/character/pattaraporn.glb';
 
-export default function CharacterCanvas({ active, reducedMotion, onReady }) {
+export default function CharacterCanvas({ journey, active, reducedMotion, onReady }) {
   return (
     <Canvas
       // Never render while the hero is off screen (acceptance 6). The tab
       // being hidden already stops requestAnimationFrame.
       frameloop={active ? 'always' : 'never'}
+      resize={{ offsetSize: true }}
       dpr={[1, 2]}
       // `flat` = no tone mapping, matching the preview and the still image.
       flat
@@ -37,7 +39,7 @@ export default function CharacterCanvas({ active, reducedMotion, onReady }) {
     >
       <Lights />
       <Suspense fallback={null}>
-        <Character reducedMotion={reducedMotion} onReady={onReady} />
+        <Character journey={journey} reducedMotion={reducedMotion} onReady={onReady} />
       </Suspense>
     </Canvas>
   );
@@ -70,7 +72,7 @@ function Lights() {
   );
 }
 
-function Character({ reducedMotion, onReady }) {
+function Character({ journey, reducedMotion, onReady }) {
   const gltf = useLoader(GLTFLoader, MODEL_URL);
   const { camera, gl, size } = useThree();
   const shadow = useThree((s) => s.scene.getObjectByName('contact-shadow'));
@@ -168,12 +170,35 @@ function Character({ reducedMotion, onReady }) {
   // Two frames after the model is in, the canvas shows the same picture as the
   // still image, so the stage can cross-fade. A long gap (returning from off
   // screen) is capped so she does not jump.
+  const seat = useRef(null);
+  const geometry = useMemo(() => new RoundedBoxGeometry(0.36, 0.21, 0.30, 2, 0.025), []);
+  useEffect(() => () => geometry.dispose(), [geometry]);
   const frames = useRef(0);
   useFrame((_, delta) => {
+    const state = journey.current;
+    controller.chaseEnabled = state.progress === 0;
+    controller.sitProgress = state.sit;
+    controller.travelVelocity = !reducedMotion && state.progress > 0 && state.sit === 0
+      && performance.now() - state.lastMove < 150 ? state.velocity : 0;
+    seat.current.visible = state.seat > 0;
+    seat.current.scale.setScalar(state.seat);
+    if (state.waveDue && performance.now() >= state.waveDue && !state.waved && controller.sayHi()) {
+      state.waved = true;
+    }
     controller.update(Math.min(delta, 0.1), camera);
     if (shadow) shadow.position.x = controller.x;
     if (frames.current < 3 && ++frames.current === 3) onReady();
   });
 
-  return <primitive object={controller.group} />;
+  return <>
+    <primitive object={controller.group} />
+    <group ref={seat} visible={false}>
+      <mesh geometry={geometry} position={[0, 0.105, -0.045]}>
+        <meshToonMaterial color="#1c2b4a" />
+      </mesh>
+      <mesh geometry={geometry} position={[0, 0.105, -0.045]} scale={1.035}>
+        <meshBasicMaterial color="#101a30" side={THREE.BackSide} />
+      </mesh>
+    </group>
+  </>;
 }

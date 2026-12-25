@@ -160,6 +160,13 @@ export class CharacterController {
     const find = (name) => clips.find((c) => c.name === name);
     this.idle = this.mixer.clipAction(find('idle'));
     this.wave = this.mixer.clipAction(find('wave'));
+    this.sit = this.mixer.clipAction(find('sit'));
+    this.sit.play().setEffectiveWeight(0);
+    this.sit.paused = true;
+    this.sit.setLoop(THREE.LoopOnce, 1);
+    this.sit.clampWhenFinished = true;
+    this.sitProgress = 0;
+    this.travelVelocity = 0;
     const runClip = find('run');
     this.run = runClip ? this.mixer.clipAction(runClip) : null;
     this.wave.setLoop(THREE.LoopOnce, 1);
@@ -275,7 +282,7 @@ export class CharacterController {
     const P = tmp.hit;
 
     const recentlyLeft = this.time - p.leftAt < LEAVE_DELAY;
-    const tracking = !this.reducedMotion && hasPoint && (p.active || recentlyLeft);
+    const tracking = this.chaseEnabled && !this.reducedMotion && hasPoint && (p.active || recentlyLeft);
 
     // 2. Chase. Only with a mouse inside the hero; never with reduced motion,
     //    while SB-14 has it switched off, or during a wave.
@@ -303,11 +310,11 @@ export class CharacterController {
     this.group.position.x = this.x;
 
     const speedShare = Math.min(1, Math.abs(this.speed) / RUN.maxSpeed);
-    this.runWeight = this.run ? damp(this.runWeight, this.running ? Math.max(0.35, speedShare) : 0, 10, dt) : 0;
+    this.runWeight = this.run ? damp(this.runWeight, this.travelVelocity ? 1 : this.running ? Math.max(0.35, speedShare) : 0, 10, dt) : 0;
     // Turn from the home angle toward the way she runs (+x faces +pi/2).
     const turnShare = Math.min(1, this.runWeight * 1.6);
     const faceYaw = FRAMING.homeYaw + (Math.sign(this.speed) * RUN.faceRun - FRAMING.homeYaw) * turnShare;
-    this.yaw = damp(this.yaw, faceYaw, RUN.turn, dt);
+    this.yaw = damp(this.yaw, this.travelVelocity ? Math.sign(this.travelVelocity) * Math.PI * 35 / 180 : faceYaw, RUN.turn, dt);
     this.group.rotation.y = this.yaw;
 
     // Clip weights: the wave fades in over 0.25 s and out over its last 0.3 s.
@@ -319,10 +326,12 @@ export class CharacterController {
     const base = 1 - this.waveWeight;
     // Reduced motion: a still pose with no idle loop. A wave the visitor asks
     // for with "Say hi" still plays, because they started it.
-    this.idle.setEffectiveWeight(this.reducedMotion ? 0 : base * (1 - this.runWeight));
+    this.sit.time = this.sitProgress * this.sit.getClip().duration;
+    this.sit.setEffectiveWeight(Number(this.sitProgress > 0));
+    this.idle.setEffectiveWeight(this.reducedMotion || this.sitProgress ? 0 : base * (1 - this.runWeight));
     if (this.run) {
       this.run.setEffectiveWeight(base * this.runWeight);
-      this.run.timeScale = Math.max(0.6, speedShare);
+      this.run.timeScale = this.travelVelocity ? clamp(Math.abs(this.travelVelocity) / 900, 0.6, 1.4) : Math.max(0.6, speedShare);
     }
     this.wave.setEffectiveWeight(this.waveWeight);
     this.mixer.update(dt);
@@ -339,7 +348,7 @@ export class CharacterController {
       this.bones.head.getWorldPosition(tmp.a);
       yaw = Math.atan2(P.x - tmp.a.x, LOOK_DEPTH) - this.yaw;
       pitch = Math.atan2(tmp.a.y - P.y, LOOK_DEPTH);
-    } else if (!this.reducedMotion && p.touch) {
+    } else if (this.chaseEnabled && !this.reducedMotion && p.touch) {
       // Touch with no finger down: a slow look-around so she still feels
       // alive, centred on the visitor rather than on her turned body.
       const t = this.time * WANDER.speed;
