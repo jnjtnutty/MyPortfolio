@@ -1,4 +1,4 @@
-# Character: Pattaraporn (SB-12, model replaced in SB-23)
+# Character: Pattaraporn (SB-12, model replaced in SB-23, open hands in SB-24)
 
 A stylized low-poly chibi figure for the portfolio hero, and her husky. Both
 are the founder's own Meshy models (`me_lowpolygon.glb` and `dog.glb`); the
@@ -8,6 +8,10 @@ In SB-23 the human was replaced with the founder's new low-poly model. Its
 look (face, hair, cap, clothes, texture) is Meshy's; nothing from the
 earlier model was reused. The dog is unchanged.
 
+In SB-24 Meshy's fists were replaced with open hands built in code, with
+two-segment fingers and thumb on 20 extra bones, so she can catch the
+cursor with both hands (the founder's request on SB-23 and SB-11).
+
 ## Who made what
 
 The founder decided on SB-23 that the site shows **no Meshy credit line**.
@@ -16,14 +20,14 @@ what was generated and what was built by hand.
 
 | Made by Meshy | Built here (this folder) |
 | --- | --- |
-| Human: body, hair, cap (with its logos), clothes, bag, hands and shoes as one textured mesh (10,000 triangles, 2048 px texture, eyes painted into the texture) | Scale to 1.20 m with feet at y = 0, the cap's logos removed (the painted NY and New Era flag repainted with the cap's black, the raised NY smoothed into the cap), texture re-encoded to JPEG and reduced to 1024 px, the 22-bone skeleton and skin weights, the `idle`, `wave`, `sit` and `run` clips, export and compression |
+| Human: body, hair, cap (with its logos), clothes, bag and shoes as one textured mesh (10,000 triangles, 2048 px texture, eyes painted into the texture). Meshy's fists are cut out since SB-24 | Scale to 1.20 m with feet at y = 0, the cap's logos removed (the painted NY and New Era flag repainted with the cap's black, the raised NY smoothed into the cap), texture re-encoded to JPEG and reduced to 1024 px, the 22-bone skeleton and skin weights, the `idle`, `wave`, `sit` and `run` clips, export and compression. SB-24: the open hands (palm, wrist, fingers and thumb, 3,216 triangles in all, `src/hand.js`), their 20 finger bones, and the finger poses in `wave` and `run` |
 | Dog: the husky in a hoodie, one textured mesh (1.85 M triangles) | Reduction to 30 k triangles, scale to 0.50 m, texture to 1024 px, Meshy's 5.4 MB of per-face metadata removed, a 14-bone skeleton and skin weights, the `idle`, `sit` and `follow` clips (`src/dog.js`) |
 
 ## Files the site uses
 
 | File | What it is |
 | --- | --- |
-| `public/pattaraporn.glb` | The rigged, animated human (538,772 bytes, quantized; one mesh, one 1024 px JPEG texture) |
+| `public/pattaraporn.glb` | The rigged, animated human (610,420 bytes, quantized; one mesh, one 1024 px JPEG texture) |
 | `public/dog.glb` | The rigged, animated dog, separate so it can be placed and animated on its own (1.13 MB). 0.50 m tall, paws at y = 0, facing +Z |
 | `public/pattaraporn-still.png` | Transparent 900 x 1200 still for first paint and reduced motion |
 | `src/limits.js` | Safe look angles for mouse-follow and `applyLook()` |
@@ -43,14 +47,25 @@ Rebuild with another height: `npm run prepare-dog -- <dog.glb> 0.56`.
 lowerArmL, handL, shoulderR, upperArmR, lowerArmR, handR, upperLegL,
 lowerLegL, footL, upperLegR, lowerLegR, footR`
 
+**Finger bones** (SB-24, additions; the 22 names above are unchanged):
+`thumb1L, thumb2L, index1L, index2L, middle1L, middle2L, ring1L, ring2L,
+pinky1L, pinky2L` under `handL`, and the same ending in `R` under `handR`.
+`1` is the base segment, `2` the tip (child of `1`). Like every bone in
+this rig they have identity rest rotations; the bind pose is a relaxed hand,
+a little curled. To open or close a hand, rotate each finger bone about its
+curl axis (`FINGER_CURL_AXES` in `src/rig.js`; positive closes toward the
+palm) by `gripAngle(name, grip)` from `src/hand.js`, where grip -1 is open
+(fingers straight), 0 relaxed and 1 cupped. The clips and the page use the
+same two functions.
+
 **Clips**
 
 | Clip | Length | Loop | Notes |
 | --- | --- | --- | --- |
 | `idle` | 4.0 s | repeat | Breathing, weight shift, head drift. Seamless. No blinks (painted eyes). |
-| `wave` | 2.2 s | once | Right hand. Ignore repeat triggers while it plays. |
+| `wave` | 2.2 s | once | Right hand, open, palm turned to the visitor (SB-24). Ignore repeat triggers while it plays. |
 | `sit` | 1.2 s | once, clamp | Ends seated on a seat about 0.21 m high. The seat is not included. |
-| `run` | 0.6 s | repeat | SB-11. Running in place, two steps per loop, no root motion: the page moves and turns the figure. At timeScale 1 it matches 0.85 m/s. |
+| `run` | 0.6 s | repeat | SB-11. Running in place, two steps per loop, no root motion: the page moves and turns the figure. At timeScale 1 it matches 0.85 m/s. Hands loosely curled (SB-24). |
 
 **Eyes: painted, no blink.** The founder chose (SB-23, option B) to keep
 the eyes exactly as Meshy painted them into the face texture. They do not
@@ -76,8 +91,9 @@ while the visitor scrolls)
 | `idle` | 3.0 s | repeat | Breathing, head tilt, tail wag. Only chest, head and tail, so play it together with `sit` or `follow`. |
 
 **Size and orientation:** 1.20 m tall including the cap, in metres, feet at
-y = 0, facing +Z. 9,910 triangles in one mesh with one material (one draw
-call for the figure).
+y = 0, facing +Z. 12,785 triangles in one mesh with one material (one draw
+call for the figure; the hands share the body's texture through one
+skin-coloured spot of it).
 
 **Look limits** (radians, offsets added after `mixer.update()`):
 
@@ -103,6 +119,7 @@ npm run verify   # load the GLB in an empty scene: bones, clips, size < 5,000,00
 npm run render   # review renders -> renders/ (not committed) + the still image
 npm run dev      # preview page with clip buttons and a turntable
 npm run hero-check  # SB-11: drive the built site (run `npm run build` at the repo root first)
+npm run catch-check # SB-24: the two-handed catch on the built site, with a video -> renders/catch/
 ```
 
 `prepare-lowpoly` scales the download to 1.20 m, puts the feet on y = 0,
@@ -121,13 +138,20 @@ source of the model.
 - **Follow:** chest, then head turn toward the pointer anywhere on the page
   (time constants 0.5 s and 0.25 s), inside the limits below. The eye layer
   exists but its limits are 0 (painted eyes).
-- **Chase and reach (hero only, mouse only):** she runs along the floor
-  toward the pointer and stops under it, within the visible width of the
-  character frame minus 0.45 m on each side (about ±0.22 m at 1440 px wide,
-  almost nothing at 768 px). Standing within 0.5 m of the pointer, the arm on
-  that side stretches toward it; when the fist reaches it, the wrist curls
-  ("catch"). Off with reduced motion, during a wave, and when
-  `controller.chaseEnabled` is false (for SB-14's scroll animations).
+- **Chase (hero only, mouse only):** she runs along the floor toward the
+  pointer and stops under it, within the visible width of the character
+  frame minus 0.45 m on each side (about ±0.22 m at 1440 px wide, almost
+  nothing at 768 px).
+- **Two-handed catch (SB-24, hero only, mouse only):** standing still with
+  the pointer within 0.5 m of her chest and no more than 0.3 m to either
+  side, both arms reach for it with the fingers open, one hand each side of
+  the cursor, in front of her body and no higher than her chin. When both
+  palms get there (within 5 cm) the hands cup round the cursor. When it
+  moves away, the hands come down from where they were and the fingers open
+  and relax (back to rest in about half a second, never a jump). Off with
+  reduced motion, while running, during a wave, and when
+  `controller.chaseEnabled` is false. SB-14 sets that during its scroll
+  animations and during `sit`.
 - **Wave:** "Say hi" or a click on her. Presses during a wave are ignored.
 - **Touch:** a finger held down is followed (look only, no chase); with no
   finger down she looks around slowly.
@@ -144,10 +168,15 @@ source of the model.
   the head and chest follow it. Up close they are a little softer than in
   Meshy's download, because the whole texture ships at 1024 px instead of
   2048 px.
-- Hands are the fists Meshy made; the wave is with a closed hand, and the
-  SB-11 "catch" is a wrist curl. The founder's open hands with finger bones
-  (SB-23) are not built yet. A few
-  small flecks can show at the armpit at the top of the wave.
+- The open hands are built in code, not by Meshy: they are smooth and
+  evenly skin-coloured, without the painted shading of Meshy's texture, and
+  the fingers do not spread apart beyond their fixed relaxed fan. Each
+  finger segment is rigid (round joints, no skin creasing).
+- When an arm swings forward (the catch, and already the `run` clip since
+  SB-11), dark shards of the top show under the arm beside the bag strap.
+  They are only visible from her side, not from the hero camera. Fixing them
+  means reworking the body's arm skin weights; not done in SB-24.
+- A few small flecks can show at the armpit at the top of the wave.
 - In `sit` the trousers fold at the hip crease and a side strap of the
   trousers flaps outward.
 - Skin weights are rule-based (by height and distance to the bones), not

@@ -8,6 +8,7 @@
 // in headless Chrome and writes, to renders/ (not committed):
 //   - views.png       front, three-quarter, side, back
 //   - face.png        face close-ups: front, three-quarter, side
+//   - hands.png       SB-24 open hands: front, three-quarter, side, close-up, wave, run
 //   - limits.png      head + eyes + chest at their look limits
 //   - clips.png       first, middle and last frame of idle, wave, sit
 //   - reduced.png     the page with prefers-reduced-motion: reduce
@@ -95,6 +96,17 @@ try {
   // No closed-eye frame: the painted eyes (SB-23, option B) do not blink.
   await sheet(path.join(out, 'face.png'), faces, 4, 420, 420, 'Face close-ups');
 
+  // ---- Hands (SB-24) ------------------------------------------------------------
+  const hands = [
+    [await shot(face, f('hands.png'), { view: 'hands' }), 'Hands, front'],
+    [await shot(face, f('hands-tq.png'), { view: 'handsThreeQuarter' }), 'Hands, three-quarter'],
+    [await shot(face, f('hands-side.png'), { view: 'handsSide' }), 'Hands, side'],
+    [await shot(face, f('hand-close.png'), { view: 'handClose' }), 'Left hand, close'],
+    [await shot(face, f('hand-wave.png'), { view: 'waveHand', clip: 'wave', t: 1.1 }), 'wave 1.1 s: open palm'],
+    [await shot(face, f('hand-run.png'), { view: 'handClose', clip: 'run', t: 0 }), 'run: loosely curled'],
+  ];
+  await sheet(path.join(out, 'hands.png'), hands, 3, 420, 420, 'Open hands (SB-24), bind pose unless a clip is named');
+
   // ---- Look limits (from src/limits.js) ---------------------------------------
   const L = LOOK_LIMITS;
   const look = (sy, sp) => ({
@@ -121,6 +133,7 @@ try {
     ['idle', [0, 1, 4], 'threeQuarter'],
     ['wave', [0, 0.85, 2.2], 'front'],
     ['sit', [0, 0.5, 1.2], 'side'],
+    ['run', [0, 0.15, 0.3], 'threeQuarter'],
   ]) {
     for (const t of times) clips.push([await shot(body, f(`clip-${clip}-${t}.png`), { view: v, clip, t }), `${clip} ${t} s`]);
   }

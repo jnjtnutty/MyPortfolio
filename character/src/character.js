@@ -9,7 +9,8 @@
 //     look, so the shape and the texture are used as they are (only scaled,
 //     scripts/prepare-lowpoly.mjs).
 //   - This file builds everything else in code: the 22-bone skeleton and the
-//     skin weights.
+//     skin weights, and (SB-24) the open hands with 20 finger bones that
+//     replace Meshy's fists (src/hand.js).
 //
 // Eyes: Meshy painted them into the face of the single mesh, so on their own
 // they can neither move nor close. Two options were shown to the founder on
@@ -28,6 +29,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { createBones } from './rig.js';
+import { buildHands } from './hand.js';
 import baseUrl from './assets/lowpoly-base.glb?url';
 
 // The founder's choice on SB-23: option B, Meshy's painted eyes (see above).
@@ -310,6 +312,126 @@ function freeArms(geometry, bones) {
   }
   geometry.setIndex(keep);
   return removed;
+}
+
+// ==============================================================================
+// Open hands (SB-24)
+// ==============================================================================
+//
+// Meshy's fists are part of the single body mesh and cannot open. They are
+// cut out and the open hands from src/hand.js are appended to the SAME
+// geometry, skinned to the new finger bones, so the figure stays one mesh,
+// one material and one draw call.
+//
+// What counts as fist: a triangle with any corner that is skin, below the
+// cuff (y < 0.335 m) and out at the arms (|x| > 0.15 m). The face and neck
+// are far above. Triangles that join the fist's skin to the sleeve go too
+// (kept, they stuck out of the cuff as skin-coloured shards), so the cuff is
+// left open and the new wrist starts inside it.
+
+const FIST = { maxY: 0.335, minX: 0.15 };
+
+/**
+ * One UV inside the painted skin of the fists where the colour is most even
+ * (lowest variance over a 7 x 7 texel window, among spots near the median
+ * brightness). Every hand vertex uses it, so the hands take the skin tone of
+ * Meshy's texture without needing their own texture.
+ */
+function pickSkinUV(geometry, region, tex) {
+  const pos = geometry.attributes.position;
+  const uv = geometry.attributes.uv;
+  const c = [0, 0, 0];
+  const spots = [];
+  for (let i = 0; i < pos.count; i++) {
+    if (region[i] !== REGION.skin || pos.getY(i) >= FIST.maxY || Math.abs(pos.getX(i)) <= FIST.minX) continue;
+    const u0 = uv.getX(i);
+    const v0 = uv.getY(i);
+    let sum = 0;
+    let sq = 0;
+    let n = 0;
+    for (let dy = -3; dy <= 3; dy++) {
+      for (let dx = -3; dx <= 3; dx++) {
+        sample(tex, u0 + dx / tex.w, v0 + dy / tex.h, c);
+        const l = lum(c);
+        sum += l;
+        sq += l * l;
+        n++;
+      }
+    }
+    const mean = sum / n;
+    sample(tex, u0, v0, c);
+    if (!isSkin(c)) continue;
+    spots.push({ uv: [u0, v0], mean, variance: sq / n - mean * mean });
+  }
+  const means = spots.map((s) => s.mean).sort((a, b) => a - b);
+  const median = means[Math.floor(means.length / 2)];
+  const best = spots
+    .filter((s) => Math.abs(s.mean - median) < 8)
+    .sort((a, b) => a.variance - b.variance)[0];
+  return best.uv;
+}
+
+// TODO: the body's arm weights (weightRule) tear dark shards of the top
+// under the arm when it swings forward (run, catch), seen only from the
+// side. Painted or smoother weights near the bag strap would fix it.
+function replaceFists(geometry, region, tex, bones, world) {
+  const skinUV = pickSkinUV(geometry, region, tex);
+
+  // 1. Cut the fists out of the index (their vertices stay, unused, and are
+  //    dropped by the exporter's prune step).
+  const pos = geometry.attributes.position;
+  const isFist = (v) => region[v] === REGION.skin && pos.getY(v) < FIST.maxY && Math.abs(pos.getX(v)) > FIST.minX;
+  const old = geometry.index.array;
+  const kept = [];
+  let cut = 0;
+  for (let t = 0; t < old.length; t += 3) {
+    if (isFist(old[t]) || isFist(old[t + 1]) || isFist(old[t + 2])) { cut++; continue; }
+    kept.push(old[t], old[t + 1], old[t + 2]);
+  }
+
+  // 2. The body's own vertices that the `hand` bones still move are now
+  //    only the sleeve cuffs (the fists are gone). Hand them to the forearm,
+  //    or the cuff twists with the wrist (the open-palm wave turns it 1.2
+  //    rad) and tears into dark shards.
+  const boneIndex = Object.fromEntries(bones.map((b, i) => [b.name, i]));
+  const skinIdx = geometry.attributes.skinIndex;
+  let cuffMoved = 0;
+  for (const s of ['L', 'R']) {
+    const from = boneIndex[`hand${s}`];
+    const to = boneIndex[`lowerArm${s}`];
+    for (let i = 0; i < skinIdx.count; i++) {
+      for (let k = 0; k < 4; k++) {
+        if (skinIdx.getComponent(i, k) === from) { skinIdx.setComponent(i, k, to); cuffMoved++; }
+      }
+    }
+  }
+
+  // 3. Append the hands to every attribute and to the index.
+  const hands = buildHands(world, boneIndex, skinUV);
+  const base = pos.count;
+  const grow = (name, extra, Type) => {
+    // Copy element by element: the loaded attributes may be views into a
+    // shared or interleaved glTF buffer, so `a.array` is not just this data.
+    const a = geometry.attributes[name];
+    const n = a.count * a.itemSize;
+    const out = new Type(n + extra.length);
+    for (let i = 0; i < a.count; i++) for (let k = 0; k < a.itemSize; k++) out[i * a.itemSize + k] = a.getComponent(i, k);
+    out.set(extra, n);
+    geometry.setAttribute(name, new THREE.BufferAttribute(out, a.itemSize, a.normalized));
+  };
+  const known = ['position', 'normal', 'uv', 'skinIndex', 'skinWeight'];
+  for (const name of Object.keys(geometry.attributes)) {
+    if (!known.includes(name)) throw new Error(`replaceFists: unexpected attribute ${name}`);
+  }
+  grow('position', hands.position, Float32Array);
+  grow('normal', hands.normal, Float32Array);
+  grow('uv', hands.uv, Float32Array);
+  grow('skinIndex', hands.skinIndex, Uint16Array);
+  grow('skinWeight', hands.skinWeight, Float32Array);
+  for (const i of hands.index) kept.push(i + base);
+  geometry.setIndex(kept);
+  geometry.computeBoundingSphere();
+  return { fistTrianglesCut: cut, cuffWeightsMovedToForearm: cuffMoved, handTriangles: hands.triangles, handVertices: hands.vertices, skinUV };
 }
 
 // ==============================================================================
@@ -1096,7 +1218,7 @@ export async function buildCharacter() {
   if (!SEPARATE_EYES) {
     // Option B: painted eyes, no eye geometry, no lids.
     const { root, bones, byName, world } = createBones(PAINTED_EYE_PIVOTS);
-    return finish({ geometry, region, bones, world, root, byName, bodyMap, lids: {}, eyeReport: { eyes: 'painted (option B)' } });
+    return finish({ geometry, region, tex, bones, world, root, byName, bodyMap, lids: {}, eyeReport: { eyes: 'painted (option B)' } });
   }
 
   // Option A (off): the eye pivots come from the painted eyes, so measure
@@ -1118,13 +1240,14 @@ export async function buildCharacter() {
     lids[side] = eye.lid;
     eyeReport[side] = { ...eye.report, facetsCut: cut[side] };
   }
-  return finish({ geometry, region, bones, world, root, byName, bodyMap, lids, eyeReport });
+  return finish({ geometry, region, tex, bones, world, root, byName, bodyMap, lids, eyeReport });
 }
 
 /** Skin, bind and wrap the body; shared by both eye options. */
-function finish({ geometry, region, bones, world, root, byName, bodyMap, lids, eyeReport }) {
+function finish({ geometry, region, tex, bones, world, root, byName, bodyMap, lids, eyeReport }) {
   computeSkinWeights(geometry, region, bones, world);
   const armSeams = freeArms(geometry, bones);
+  const hands = replaceFists(geometry, region, tex, bones, world);
   // Double-sided, so thin folds and the inside of sleeves show cloth, not
   // the background.
   const material = new THREE.MeshStandardMaterial({ name: 'body', map: bodyMap, roughness: 0.85, metalness: 0, side: THREE.DoubleSide });
@@ -1139,5 +1262,5 @@ function finish({ geometry, region, bones, world, root, byName, bodyMap, lids, e
   const group = new THREE.Group();
   group.name = 'pattaraporn';
   group.add(mesh);
-  return { group, mesh, bones, byName, lids, eyeReport: { ...eyeReport, armSeamTrianglesRemoved: armSeams }, region };
+  return { group, mesh, bones, byName, lids, eyeReport: { ...eyeReport, armSeamTrianglesRemoved: armSeams, hands }, region };
 }

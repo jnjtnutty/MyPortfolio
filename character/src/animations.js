@@ -10,7 +10,8 @@
 //   head drift, and two blinks when the model has lids (it has none with the
 //   painted eyes the founder chose on SB-23). First and last keys are
 //   identical, so the loop has no visible jump.
-// - wave (2.2 s, play once): right hand up, three waves, back to rest.
+// - wave (2.2 s, play once): right hand up, three waves, back to rest. Since
+//   SB-24 the hand is open, fingers straight, palm turned to the visitor.
 // - sit (1.2 s, play once and hold the last frame): lowers onto a seat about
 //   0.21 m high (the chibi's knee height), hands resting on the thighs. Bam's
 //   Info section places the seat; the clip does not include one.
@@ -19,6 +20,8 @@
 // mixer.update(); see src/limits.js for the safe angle ranges.
 
 import * as THREE from 'three';
+import { fingerBoneNames, gripAngle } from './hand.js';
+import { FINGER_CURL_AXES } from './rig.js';
 
 function quatTrack(bone, times, offsets) {
   const values = [];
@@ -36,6 +39,26 @@ function posTrack(bone, times, offsets) {
   const values = [];
   for (const [x, y, z] of offsets) values.push(bone.position.x + x, bone.position.y + y, bone.position.z + z);
   return new THREE.VectorKeyframeTrack(`${bone.name}.position`, times, values);
+}
+
+/**
+ * SB-24: one side's ten finger bones following a grip curve, -1 = open
+ * (fingers straight), 0 = the relaxed bind pose, 1 = closed (see GRIP in
+ * src/hand.js).
+ */
+function gripTracks(byName, side, times, grips) {
+  return fingerBoneNames(side).map((name) => {
+    const bone = byName[name];
+    const axis = new THREE.Vector3().fromArray(FINGER_CURL_AXES[name]);
+    const q = new THREE.Quaternion();
+    const values = [];
+    for (const g of grips) {
+      q.setFromAxisAngle(axis, gripAngle(name, g));
+      const out = bone.quaternion.clone().multiply(q);
+      values.push(out.x, out.y, out.z, out.w);
+    }
+    return new THREE.QuaternionKeyframeTrack(`${name}.quaternion`, times, values);
+  });
 }
 
 /**
@@ -76,13 +99,17 @@ export function buildClips(byName, lids) {
   // forearm then stands up and rocks side to side from the elbow.
   const W = [0, 0.35, 0.6, 0.85, 1.1, 1.35, 1.6, 2.2];
   const armUp = [0, 0.7, -1.35];
+  const TW = -1.2; // turns the palm to the visitor (checked on close-up renders)
   const wave = new THREE.AnimationClip('wave', 2.2, [
     quatTrack(b.upperArmR, W, [[0, 0, 0], armUp, armUp, armUp, armUp, armUp, armUp, [0, 0, 0]]),
     quatTrack(b.lowerArmR, W, [
       [0, 0, 0], [0, 0, -1.3], [0, 0, -0.95], [0, 0, -1.6],
       [0, 0, -0.95], [0, 0, -1.6], [0, 0, -1.3], [0, 0, 0],
     ]),
-    quatTrack(b.handR, W, [[0, 0, 0], [0, 0, 0], [0, 0, 0.2], [0, 0, -0.2], [0, 0, 0.2], [0, 0, -0.2], [0, 0, 0], [0, 0, 0]]),
+    // SB-24: with open hands the palm should face the visitor, so the hand
+    // turns about the forearm (y) while it rocks (z), and the fingers open.
+    quatTrack(b.handR, W, [[0, 0, 0], [0, TW, 0], [0, TW, 0.2], [0, TW, -0.2], [0, TW, 0.2], [0, TW, -0.2], [0, TW, 0], [0, 0, 0]]),
+    ...gripTracks(b, 'R', W, [0, -1, -1, -1, -1, -1, -1, 0]),
     quatTrack(b.chest, W, [[0, 0, 0], [0, 0, 0.04], [0, 0, 0.04], [0, 0, 0.04], [0, 0, 0.04], [0, 0, 0.04], [0, 0, 0.04], [0, 0, 0]]),
     quatTrack(b.head, W, [[0, 0, 0], [0.03, 0, 0.06], [0.03, 0, 0.06], [0.03, 0, 0.06], [0.03, 0, 0.06], [0.03, 0, 0.06], [0.03, 0, 0.05], [0, 0, 0]]),
   ]);
@@ -133,6 +160,10 @@ export function buildClips(byName, lids) {
     quatTrack(b.upperArmR, R, xs(swingA, -0.12)),
     quatTrack(b.lowerArmL, R, xs([-1.1, -1.1, -1.1, -1.1, -1.1])),
     quatTrack(b.lowerArmR, R, xs([-1.1, -1.1, -1.1, -1.1, -1.1])),
+    // SB-24: loosely curled hands while running; flat open hands looked
+    // stiff swinging past the trousers.
+    ...gripTracks(b, 'L', [0, 0.6], [0.5, 0.5]),
+    ...gripTracks(b, 'R', [0, 0.6], [0.5, 0.5]),
   ]);
 
   return [idle, wave, sit, run];

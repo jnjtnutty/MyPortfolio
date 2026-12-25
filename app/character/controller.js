@@ -13,8 +13,9 @@
 //      the distance is covered here by moving the wrapper group.
 //   3. Look: chest, head (and eyes, when the model has movable eyes) turn
 //      toward the pointer, each with more delay than the one before.
-//   4. Reach: standing near the pointer, the arm on that side stretches out
-//      toward it and the hand curls when it gets there ("catch").
+//   4. Catch (SB-24): standing near the pointer, BOTH arms reach for it with
+//      open hands, one each side of it, and the fingers close around it when
+//      the hands get there. When it moves away the hands open and relax.
 //
 // Steps 3 and 4 are offsets added AFTER the mixer, otherwise the clip would
 // overwrite them. All smoothing is time-based (`damp`), so it moves at the
@@ -22,6 +23,8 @@
 
 import * as THREE from 'three';
 import { LOOK_LIMITS } from '../../character/src/limits.js';
+import { FINGER_CURL_AXES } from '../../character/src/rig.js';
+import { fingerBoneNames, gripAngle } from '../../character/src/hand.js';
 
 const { damp, clamp } = THREE.MathUtils;
 
@@ -73,9 +76,34 @@ const RUN = {
   turn: 8, // lambda for turning
 };
 
-// Reach: the arm is only about 0.2 m long, so "near" is generous; she
-// stretches toward a pointer up to half a metre from her shoulder.
-const REACH = { radius: 0.5, catch: 0.09, lambda: 6 };
+// Catch (SB-24). The arms are short (shoulder to palm about 0.25 m), so
+// "near" is generous: she starts reaching for a pointer up to half a metre
+// from the point between her shoulders and roughly in front of her, and her
+// hands close only when they actually get to it.
+const REACH = {
+  radius: 0.5, // start reaching within this distance of the chest (m)
+  front: 0.3, // ...and when the pointer is at most this far to either side
+  lambda: 5, // how quickly the arms go out and come back
+  // The cursor sits between the palms: each hand aims this far to its side
+  // of it, and this far in front of her body (the pointer plane at z = 0.06
+  // is inside the torso, and hands there would sink into her chest).
+  halfGap: 0.045,
+  minFront: 0.17,
+  // Never aim higher than about her chin. Straight up is almost a half-turn
+  // from the hanging arm, and blending into or out of it swung both arms
+  // out sideways (seen in the first catch video).
+  maxHeight: 0.72,
+  // The palm's centre, measured along the hand from the wrist joint.
+  palm: 0.045,
+  // Close when both palms are this close to their aim points; let go when
+  // either is further than `release` (hysteresis, so it does not flicker).
+  catch: 0.05,
+  release: 0.08,
+};
+// Grip from -1 (fingers straight) through 0 (relaxed) to 1 (cupped round the
+// cursor). Closing is quick, a snatch; opening is slower, so letting go
+// never snaps.
+const GRIP = { reaching: -1, caught: 1, close: 8, open: 4 };
 
 // Touch with no finger down: a slow look-around between these angles.
 const WANDER = { yaw: 0.35, pitch: 0.1, speed: 0.45 };
@@ -138,8 +166,18 @@ export class CharacterController {
     this.waveWeight = 0;
     this.yaw = FRAMING.homeYaw;
     this.look = { eyes: { yaw: 0, pitch: 0 }, head: { yaw: 0, pitch: 0 }, chest: { yaw: 0, pitch: 0 } };
-    this.reach = { L: 0, R: 0 };
-    this.curl = { L: 0, R: 0 };
+    this.reach = 0; // how far both arms are out, 0..1
+    this.caught = false;
+    this.grip = { L: 0, R: 0 };
+    this.aimLocal = new THREE.Vector3(0, 0.45, 0.2); // where both hands aim, in her frame
+    // Finger bones and their curl axes, per side. A model without finger
+    // bones (the SB-23 file) simply gets no grip.
+    this.fingers = {};
+    for (const s of ['L', 'R']) {
+      this.fingers[s] = fingerBoneNames(s)
+        .filter((name) => this.bones[name])
+        .map((name) => ({ bone: this.bones[name], name, axis: new THREE.Vector3().fromArray(FINGER_CURL_AXES[name]) }));
+    }
     this.halfWidth = 0.6; // updated from the camera each frame
 
     // Scratch objects, so the frame loop allocates nothing.
@@ -149,8 +187,14 @@ export class CharacterController {
       hit: new THREE.Vector3(),
       a: new THREE.Vector3(),
       b: new THREE.Vector3(),
+      c: new THREE.Vector3(),
+      e: new THREE.Vector3(),
+      h: new THREE.Vector3(),
+      pole: new THREE.Vector3(),
+      aim: { L: new THREE.Vector3(), R: new THREE.Vector3() },
       q: new THREE.Quaternion(),
       qp: new THREE.Quaternion(),
+      qw: new THREE.Quaternion(),
     };
   }
 
@@ -185,6 +229,7 @@ export class CharacterController {
 
   update(dt, camera) {
     this.time += dt;
+    this.camera = camera; // read by scripts/hero-check.mjs to aim the mouse
     const p = this.pointer;
     const { tmp } = this;
 
@@ -302,53 +347,124 @@ export class CharacterController {
     add(this.bones.eyeL, this.look.eyes);
     add(this.bones.eyeR, this.look.eyes);
 
-    // 4. Reach: the arm on the pointer's side, only when standing, never
-    //    during a wave (the right arm is busy and the left would look odd).
+    // 4. Catch. Both arms, only when standing still in the hero with a
+    //    mouse, never during a wave, with reduced motion (tracking is off),
+    //    or while SB-14 has the chase switched off (scroll animations and
+    //    `sit`).
     this.group.updateMatrixWorld(true);
-    const side = P.x > this.x ? 'L' : 'R';
+    const canReach = tracking && p.active && p.inHero && !p.touch && this.chaseEnabled
+      && !waving && this.runWeight < 0.15;
+    let near = false;
+    if (canReach) {
+      this.bones.upperArmL.getWorldPosition(tmp.a);
+      this.bones.upperArmR.getWorldPosition(tmp.b);
+      tmp.c.addVectors(tmp.a, tmp.b).multiplyScalar(0.5);
+      near = tmp.c.distanceTo(P) < REACH.radius && Math.abs(P.x - this.x) < REACH.front;
+    }
+    this.reach = damp(this.reach, near ? 1 : 0, REACH.lambda, dt);
+
+    // Aim point in her own frame, updated only while the pointer is near:
+    // when it leaves, her hands come down from where they were rather than
+    // following it away. In front of the body: when the pointer plane is too
+    // close to her, slide the point along the camera ray (not straight
+    // forward), so on screen it stays exactly under the cursor.
+    if (near) {
+      const t = this.aimLocal;
+      t.copy(P);
+      this.group.worldToLocal(t);
+      if (t.z < REACH.minFront) {
+        tmp.e.copy(tmp.ray.ray.origin);
+        this.group.worldToLocal(tmp.e); // camera, in her frame
+        tmp.h.subVectors(t, tmp.e); // ray direction, in her frame
+        t.copy(tmp.e).addScaledVector(tmp.h, (REACH.minFront - tmp.e.z) / tmp.h.z);
+      }
+      t.y = Math.min(t.y, REACH.maxHeight);
+    }
+
+    if (this.reach > 0.001) {
+      // One aim point each side of the cursor, back in world space.
+      for (const s of ['L', 'R']) {
+        tmp.aim[s].copy(this.aimLocal);
+        tmp.aim[s].x += (s === 'L' ? 1 : -1) * REACH.halfGap;
+        this.group.localToWorld(tmp.aim[s]);
+      }
+      let worst = 0;
+      for (const s of ['L', 'R']) worst = Math.max(worst, this.reachArm(s, tmp.aim[s], this.reach));
+      // Caught once both palms are there and the arms are (nearly) all the
+      // way out; let go when either palm drifts off.
+      if (!this.caught && this.reach > 0.9 && worst < REACH.catch) this.caught = true;
+      else if (this.caught && (worst > REACH.release || !near)) this.caught = false;
+    } else this.caught = false;
+
+    // Fingers: open while reaching, closed when caught, relaxed otherwise.
+    const want = this.caught ? GRIP.caught : (near ? GRIP.reaching * this.reach : 0);
     for (const s of ['L', 'R']) {
-      this.bones[`upperArm${s}`].getWorldPosition(tmp.a);
-      const near = tracking && p.active && !p.touch && tmp.a.distanceTo(P) < REACH.radius;
-      const want = near && s === side && !waving && this.runWeight < 0.15 ? 1 : 0;
-      this.reach[s] = damp(this.reach[s], want, REACH.lambda, dt);
-      if (this.reach[s] > 0.001) this.aimArm(s, P, this.reach[s], dt);
-      else this.curl[s] = 0;
+      const g = this.grip[s];
+      this.grip[s] = damp(g, want, want > g ? GRIP.close : GRIP.open, dt);
+      if (Math.abs(this.grip[s]) < 0.001) continue;
+      for (const f of this.fingers[s]) {
+        f.bone.quaternion.multiply(tmp.q.setFromAxisAngle(f.axis, gripAngle(f.name, this.grip[s])));
+      }
     }
   }
 
   /**
-   * Point a straightened arm at P, blended by w. The rig's bones all have
-   * identity rest rotations, so the upper arm's rest direction is simply the
-   * direction to its elbow; turning that onto the direction to P (in the
-   * shoulder's space) is the whole "IK". Two bones this short do not need more.
+   * Two-bone reach: bend shoulder and elbow so the PALM (not the wrist)
+   * lands on `aim`, blended by `w`. Law of cosines for the elbow angle; the
+   * elbow points down and out, as when you hold something in front of you.
+   * Each bone is turned by the world-space rotation that carries its
+   * current direction onto the solved one, so its twist is kept.
+   * Returns how far the palm still is from `aim` (metres), after blending.
    */
-  aimArm(s, P, w, dt) {
-    const { a, b, q, qp } = this.tmp;
+  reachArm(s, aim, w) {
+    const { a, e, h, c, pole } = this.tmp;
     const upper = this.bones[`upperArm${s}`];
     const lower = this.bones[`lowerArm${s}`];
     const hand = this.bones[`hand${s}`];
 
     upper.getWorldPosition(a);
-    b.copy(P).sub(a).normalize();
-    // Into the parent's space, and never backwards into her own body.
-    upper.parent.getWorldQuaternion(qp);
-    b.applyQuaternion(qp.invert());
-    b.z = Math.max(b.z, 0.1);
-    b.normalize();
-    a.copy(lower.userData.restP).normalize();
-    q.setFromUnitVectors(a, b);
-    upper.quaternion.slerp(q, w);
-    lower.quaternion.slerp(lower.userData.restQ, w);
+    lower.getWorldPosition(e);
+    hand.getWorldPosition(h);
+    const lenA = a.distanceTo(e);
+    const lenB = e.distanceTo(h) + REACH.palm;
+    const toAim = c.subVectors(aim, a);
+    const dist = THREE.MathUtils.clamp(toAim.length(), Math.abs(lenA - lenB) + 0.005, (lenA + lenB) * 0.999);
+    const dir = toAim.normalize();
 
-    // Catch: once the hand is at the pointer, curl the wrist in.
-    // TODO(SB-11 follow-up): open hands with finger bones that close on the
-    // cursor, as the founder decided on SB-23. The Meshy model has fists,
-    // so for now the catch is a wrist curl.
+    // Pole: down, out to her side and a little back, in her own frame.
+    pole.set((s === 'L' ? 0.6 : -0.6), -1, -0.3).applyQuaternion(this.group.quaternion);
+    pole.addScaledVector(dir, -pole.dot(dir)).normalize();
+    const cosA = THREE.MathUtils.clamp((lenA * lenA + dist * dist - lenB * lenB) / (2 * lenA * dist), -1, 1);
+    const sinA = Math.sqrt(1 - cosA * cosA);
+
+    // Upper arm: current direction to the elbow -> solved elbow direction.
+    const elbowDir = pole.multiplyScalar(sinA).addScaledVector(dir, cosA); // unit
+    this.turnBone(upper, e.sub(a).normalize(), elbowDir, w);
+
+    // Forearm: from the elbow where it now is, toward the aim point.
     upper.updateMatrixWorld(true);
-    hand.getWorldPosition(a);
-    const caught = a.distanceTo(P) < REACH.catch ? 1 : 0;
-    this.curl[s] = damp(this.curl[s], caught * w, 10, dt);
-    hand.rotateX(-0.6 * this.curl[s]);
+    lower.getWorldPosition(e);
+    hand.getWorldPosition(h);
+    const goal = c.copy(aim).sub(e).normalize();
+    this.turnBone(lower, h.sub(e).normalize(), goal, w);
+
+    // Where the palm ended up: the wrist plus `palm` along the forearm.
+    lower.updateMatrixWorld(true);
+    lower.getWorldPosition(e);
+    hand.getWorldPosition(h);
+    const along = this.tmp.pole.subVectors(h, e).normalize();
+    return h.addScaledVector(along, REACH.palm).distanceTo(aim);
+  }
+
+  /** Rotate `bone` so world direction `from` turns toward `to`, blended by w. */
+  turnBone(bone, from, to, w) {
+    const { q, qp, qw } = this.tmp;
+    qw.setFromUnitVectors(from, to);
+    bone.getWorldQuaternion(q);
+    q.premultiply(qw); // the wanted world rotation
+    bone.parent.getWorldQuaternion(qp);
+    q.premultiply(qp.invert()); // ...in the parent's space
+    bone.quaternion.slerp(q, w);
   }
 
   dispose() {
