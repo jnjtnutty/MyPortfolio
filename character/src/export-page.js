@@ -20,10 +20,9 @@ async function toBase64(group, clips) {
 }
 
 window.exportCharacter = async () => {
-  const { group, mesh, byName } = await buildCharacter();
-  // The region labels were only needed for skin weights; do not ship them.
-  mesh.geometry.deleteAttribute('_label');
-  return toBase64(group, buildClips(byName));
+  const { group, byName, lids, eyeReport } = await buildCharacter();
+  window.eyeReport = eyeReport;
+  return toBase64(group, buildClips(byName, lids));
 };
 
 // The dog is its own file so the page can place and animate it separately.

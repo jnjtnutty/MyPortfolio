@@ -7,8 +7,9 @@
 // the clips read as "how far from rest" rather than absolute angles.
 //
 // - idle (4 s, loops): breathing in the chest, a small weight shift, a slow
-//   head drift and two blinks. First and last keys are identical, so the loop
-//   has no visible jump.
+//   head drift, and two blinks when the model has lids (it has none with the
+//   painted eyes the founder chose on SB-23). First and last keys are
+//   identical, so the loop has no visible jump.
 // - wave (2.2 s, play once): right hand up, three waves, back to rest.
 // - sit (1.2 s, play once and hold the last frame): lowers onto a seat about
 //   0.21 m high (the chibi's knee height), hands resting on the thighs. Bam's
@@ -18,7 +19,6 @@
 // mixer.update(); see src/limits.js for the safe angle ranges.
 
 import * as THREE from 'three';
-import { LID_SCALE } from './character.js';
 
 function quatTrack(bone, times, offsets) {
   const values = [];
@@ -38,15 +38,19 @@ function posTrack(bone, times, offsets) {
   return new THREE.VectorKeyframeTrack(`${bone.name}.position`, times, values);
 }
 
-/** Blink: both lids (lidL / lidR from character.js) stretch down and back up. */
-function blinkTracks(times, closedFlags) {
-  const values = [];
-  for (const closed of closedFlags) values.push(1, closed ? LID_SCALE.closed : LID_SCALE.open, 1);
-  return ['lidL', 'lidR'].map((n) => new THREE.VectorKeyframeTrack(`${n}.scale`, times, values));
+/**
+ * Blink: morph target 0 of each lid mesh (lidL / lidR from character.js)
+ * goes from 0 (open, folded into the upper lid line) to 1 (closed) and back.
+ */
+// With no lids (painted eyes) this returns no tracks.
+function blinkTracks(lids, times, closedFlags) {
+  return Object.values(lids).map((lid) => new THREE.NumberKeyframeTrack(
+    `${lid.name}.morphTargetInfluences`, times, closedFlags.map((c) => (c ? 1 : 0)),
+  ));
 }
 
 /** Build all clips against the bind-pose bones returned by buildCharacter(). */
-export function buildClips(byName) {
+export function buildClips(byName, lids) {
   const b = byName;
 
   // ---- idle ------------------------------------------------------------------
@@ -62,21 +66,21 @@ export function buildClips(byName) {
     quatTrack(b.upperLegL, T, [[0, 0, 0], [0, 0, 0.012], [0, 0, 0], [0, 0, -0.012], [0, 0, 0]]),
     quatTrack(b.upperLegR, T, [[0, 0, 0], [0, 0, 0.012], [0, 0, 0], [0, 0, -0.012], [0, 0, 0]]),
     // Two quick blinks at different gaps so the rhythm does not feel robotic.
-    ...blinkTracks([0, 1.4, 1.48, 1.58, 3.2, 3.28, 3.38, 4], [0, 0, 1, 0, 0, 1, 0, 0]),
+    ...blinkTracks(lids, [0, 1.4, 1.48, 1.58, 3.2, 3.28, 3.38, 4], [0, 0, 1, 0, 0, 1, 0, 0]),
   ]);
 
   // ---- wave ------------------------------------------------------------------
-  // The right upper arm swings up and mostly forward (z negative is outward
-  // for R, y positive brings it forward): the hand clears the big hair, and
-  // the underarm, which Meshy joined to the body, stretches less. The
+  // The right upper arm swings up, out and a little forward (z negative is
+  // outward for R, y positive brings it forward), so the hand comes up beside
+  // the face, in front of the hair that flares over the shoulder. The
   // forearm then stands up and rocks side to side from the elbow.
   const W = [0, 0.35, 0.6, 0.85, 1.1, 1.35, 1.6, 2.2];
-  const armUp = [0, 1.05, -1.25];
+  const armUp = [0, 0.7, -1.35];
   const wave = new THREE.AnimationClip('wave', 2.2, [
     quatTrack(b.upperArmR, W, [[0, 0, 0], armUp, armUp, armUp, armUp, armUp, armUp, [0, 0, 0]]),
     quatTrack(b.lowerArmR, W, [
-      [0, 0, 0], [0, 0, -0.9], [0, 0, -0.5], [0, 0, -1.2],
-      [0, 0, -0.5], [0, 0, -1.2], [0, 0, -0.9], [0, 0, 0],
+      [0, 0, 0], [0, 0, -1.3], [0, 0, -0.95], [0, 0, -1.6],
+      [0, 0, -0.95], [0, 0, -1.6], [0, 0, -1.3], [0, 0, 0],
     ]),
     quatTrack(b.handR, W, [[0, 0, 0], [0, 0, 0], [0, 0, 0.2], [0, 0, -0.2], [0, 0, 0.2], [0, 0, -0.2], [0, 0, 0], [0, 0, 0]]),
     quatTrack(b.chest, W, [[0, 0, 0], [0, 0, 0.04], [0, 0, 0.04], [0, 0, 0.04], [0, 0, 0.04], [0, 0, 0.04], [0, 0, 0.04], [0, 0, 0]]),
