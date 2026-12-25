@@ -42,6 +42,9 @@ export default class Work extends Component {
     addEventListener("resize", this.onSize);
   }
   componentWillUnmount() {
+    this.r.stage
+      ?.getAnimations({ subtree: true })
+      .forEach((animation) => animation.cancel());
     this.mq.removeEventListener("change", this.onMq);
     removeEventListener("resize", this.onSize);
   }
@@ -279,7 +282,6 @@ export default class Work extends Component {
       },
       shelfRef: this.ref("shelf"),
       svgRef: this.ref("svg"),
-      scrimRef: this.ref("scrim"),
       deckRef: this.ref("deck"),
       glassRef: this.ref("glass"),
       closeRef: this.ref("close"),
@@ -316,7 +318,6 @@ export default class Work extends Component {
       onMove,
       shelfRef,
       svgRef,
-      scrimRef,
       deckRef,
       glassRef,
       closeRef,
