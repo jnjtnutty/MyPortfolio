@@ -26,7 +26,6 @@ export default function Home() {
         {/* Phase 2: insert the Work section here. */}
         <Info />
       </main>
-      <footer>3D characters based on models generated with Meshy (meshy.ai), CC BY 4.0. Modified.</footer>
     </>
   );
 }
