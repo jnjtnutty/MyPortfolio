@@ -5,6 +5,8 @@ gsap.registerPlugin(ScrollTrigger);
 
 export function mountJourney(stage, layer, journey, reduced, setOnScreen) {
   const hero = stage.closest('.hero');
+  const work = document.querySelector('#work');
+  const workSeat = work.querySelector('.work-seat');
   const heading = document.querySelector('#info');
   const contact = document.querySelector('.info nav');
   const rail = document.querySelector('.seat-rail');
@@ -24,7 +26,21 @@ export function mountJourney(stage, layer, journey, reduced, setOnScreen) {
     const last = finalSeat.getBoundingClientRect();
     const gap = last.top - first.bottom - innerHeight;
     const atContact = !wide() && gap >= 0 && first.bottom + gap / 2 <= 0;
-    const target = atContact ? last : first;
+    const infoSeat = atContact ? last : first;
+    const marker = workSeat.getBoundingClientRect();
+    const remaining = work.getBoundingClientRect().bottom;
+    const arrivalDistance = wide()
+      ? rail.getBoundingClientRect().top - (innerHeight - stickySeat.offsetHeight) / 2
+      : arrival.getBoundingClientRect().top - innerHeight * 0.4;
+    const distance = Math.max(1, arrivalDistance - remaining + innerHeight);
+    const toInfo = reduced ? 1 : gsap.utils.clamp(0, 1, (innerHeight - remaining) / distance);
+    const target = {
+      left: mix(marker.left, infoSeat.left, toInfo),
+      top: mix(marker.top, infoSeat.top, toInfo),
+      width: mix(marker.width, infoSeat.width, toInfo),
+      height: mix(marker.height, infoSeat.height, toInfo),
+      bottom: infoSeat.bottom,
+    };
     if (reduced) {
       const cut = Number(heading.getBoundingClientRect().top <= innerHeight * 0.6);
       Object.assign(pose, { position: cut, shrink: cut, sit: cut, seat: cut });
@@ -36,8 +52,8 @@ export function mountJourney(stage, layer, journey, reduced, setOnScreen) {
     layer.style.height = origin.height + 'px';
     layer.style.transform = 'translate(' + (cx - origin.width * scale / 2) + 'px,' + (cy - origin.height * scale / 2) + 'px) scale(' + scale + ')';
     journey.progress = pose.position;
-    journey.sit = pose.sit;
-    journey.seat = pose.seat;
+    journey.sit = reduced ? pose.sit : gsap.utils.clamp(0, 1, (toInfo - 0.8) / 0.2);
+    journey.seat = reduced ? pose.seat : gsap.parseEase('back.out(1.4)')(gsap.utils.clamp(0, 1, (toInfo - 0.85) / 0.15));
     const now = performance.now();
     if (scrollY !== lastScroll) {
       journey.velocity = (scrollY - lastScroll) * 1000 / Math.max(16, now - lastTime);
@@ -46,7 +62,7 @@ export function mountJourney(stage, layer, journey, reduced, setOnScreen) {
     }
     journey.lastMove = lastTime;
     const bounds = contact.getBoundingClientRect();
-    const nearContact = !reduced && pose.sit === 1 && (wide() || atContact)
+    const nearContact = !reduced && journey.sit === 1 && (wide() || atContact)
       && bounds.bottom <= innerHeight + 1 && bounds.bottom > 0 && target.bottom > 0 && target.top < innerHeight;
     contactSince = nearContact ? contactSince ?? now : null;
     journey.waveDue = contactSince === null ? false : contactSince + 300;
@@ -57,15 +73,10 @@ export function mountJourney(stage, layer, journey, reduced, setOnScreen) {
     .addLabel('leave-hero')
     .to(pose, { position: 1, duration: 1, ease: 'power2.inOut' }, 0)
     .to(pose, { shrink: 1, duration: 0.8, ease: 'power2.out' }, 0)
-    .addLabel('arrive-info', 0.8)
-    .to(pose, { sit: 1, duration: 0.2, ease: 'none' }, 'arrive-info')
-    .to(pose, { seat: 1, duration: 0.15, ease: 'back.out(1.4)' }, 0.85)
-    .addLabel('wave-contact', 1);
+    .addLabel('arrive-work', 1);
   const trigger = reduced ? null : ScrollTrigger.create({
     trigger: hero, start: 'bottom 95%',
-    end: () => wide()
-      ? rail.getBoundingClientRect().top + scrollY - (innerHeight - stickySeat.offsetHeight) / 2
-      : arrival.getBoundingClientRect().top + scrollY - innerHeight * 0.4,
+    end: () => work.getBoundingClientRect().top + scrollY,
     animation: timeline, scrub: 0.5, onRefresh: self => { timeline.progress(self.progress); place(); },
   });
   // The moving layer is the rendered scene. Its empty source slot and

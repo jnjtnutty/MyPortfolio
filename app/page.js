@@ -1,4 +1,5 @@
 import HeroCharacter from "./hero-character";
+import Work from "./work";
 import Info from "./info";
 import SayHi from "./say-hi";
 
@@ -7,7 +8,7 @@ export default function Home() {
     <>
       <header>
         <b>Pattaraporn.</b>
-        <nav aria-label="Main"><a href="#info">Info</a></nav>
+        <nav aria-label="Main"><a href="#work">Work</a><a href="#info">Info</a></nav>
       </header>
       <main>
         <section className="hero" aria-labelledby="name">
@@ -17,9 +18,9 @@ export default function Home() {
             <SayHi />
           </div>
           <HeroCharacter />
-          <a className="scroll-cue" href="#info">Scroll <span aria-hidden="true">↓</span></a>
+          <a className="scroll-cue" href="#work">Scroll <span aria-hidden="true">↓</span></a>
         </section>
-        {/* Phase 2: insert the Work section here. */}
+        <Work />
         <Info />
       </main>
     </>

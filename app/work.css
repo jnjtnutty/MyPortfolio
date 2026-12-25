@@ -1,0 +1,25 @@
+#work { scroll-margin-top: var(--header-height); }
+.work-panel { padding-block: var(--header-height) var(--space); display: grid; gap: 18px; }
+.work-heading, .work-controls { margin-inline: var(--gutter); display: flex; align-items: center; justify-content: space-between; }
+.work-heading h2 { margin: 0; }
+.work-seat { width: 4rem; height: 4rem; }
+.work-row { display: grid; gap: var(--space); padding-inline: var(--gutter); }
+.work-row:focus-visible { outline-offset: -3px; }
+.work-row article { background: var(--navy); color: var(--cream); border-radius: 22px; padding: clamp(16px, 2vw, 28px); min-height: 42svh; display: flex; flex-direction: column; gap: 1rem; }
+.work-row article:nth-child(even) { background: var(--husky); color: var(--navy); }
+.work-media { flex: 1; display: grid; place-items: center; border: 1px dashed currentColor; border-radius: 14px; }
+.work-caption { display: flex; gap: 12px; align-items: end; justify-content: space-between; flex-wrap: wrap; }
+.work-caption h3 { font: 400 clamp(26px, 3.4vw, 52px)/1 var(--display); margin: 0; }
+.work-caption p { font-size: .875rem; text-transform: uppercase; letter-spacing: .06em; }
+.work-controls { display: none; gap: 10px; justify-content: start; }
+.work-controls button { width: 44px; height: 44px; border-radius: 50%; background: transparent; color: inherit; border: 1.5px solid; font-size: 20px; cursor: pointer; }
+.work-controls button:disabled { opacity: .45; cursor: default; }
+#work[data-mode] .work-controls { display: flex; }
+#work[data-mode] .work-row { display: flex; position: relative; }
+#work[data-mode=pinned] { height: var(--work-height); }
+#work[data-mode=pinned] .work-panel { position: sticky; top: 0; height: 100svh; overflow: clip; align-content: center; grid-template-columns: minmax(0, 1fr); }
+#work[data-mode=pinned] .work-row { padding-inline: 15vw; gap: 2.5vw; }
+#work[data-mode=pinned] article { flex: 0 0 70vw; height: 56svh; transition: opacity .3s; }
+#work[data-mode=pinned] article[data-active=false] { opacity: .45; }
+#work[data-mode=swipe] .work-row { padding-inline: 7vw; gap: 12px; overflow-x: auto; scroll-snap-type: x mandatory; }
+#work[data-mode=swipe] article { flex: 0 0 86vw; height: 60svh; scroll-snap-align: center; }
