@@ -1,0 +1,100 @@
+[
+  {
+    "id": "poke-lab",
+    "title": "poke.lab",
+    "place": "Personal project, 2026",
+    "card": "A playful website for an imaginary poke bowl shop. Scroll to see a bowl come apart layer by layer, then drag in ingredients to build your own.",
+    "detail": {
+      "situation": "A food menu is usually a list to read. I wanted to try one you can play with, where scrolling and dragging show you what goes into the bowl. The shop, its menu and its prices are made up for the project.",
+      "built": [
+        "A home page told in one long scroll: signature bowls turn on a carousel, menu cards rise in, and boba cups fill up.",
+        "A bowl builder with 25 ingredients. Tap one or drag it into the bowl, and the picture, the receipt and the total update together.",
+        "A story page that pulls a bowl apart into dressing, toppings, fish, base and bowl, then puts it back together.",
+        "A still version of the scrolling pages for visitors who turn on reduced motion."
+      ],
+      "seeItWork": "The walkthrough scrolls through the home page, builds a salmon and tuna bowl, and ends with the layer-by-layer story.",
+      "builtWith": [
+        "TypeScript",
+        "GSAP and ScrollTrigger",
+        "Vite",
+        "HTML and CSS"
+      ]
+    },
+    "link": "https://claude.ai/artifact/FrwLB4fxtb4keoXXQMoJsm",
+    "media": {
+      "card": "poke-lab/card.mp4",
+      "cardGif": "poke-lab/card.gif",
+      "cardPoster": "poke-lab/card-poster.webp",
+      "detail": "poke-lab/detail.mp4",
+      "detailPoster": "poke-lab/detail-poster.webp"
+    },
+    "alt": "A poke bowl separates into labelled layers, dressing, toppings, fish, base and bowl, then comes back together."
+  },
+  {
+    "id": "calmenow",
+    "title": "CalMeNow",
+    "place": "Personal project, 2026",
+    "card": "A food diary in English and Thai. Type what you ate in your own words, and AI estimates the calories, protein, carbs and fat against your daily target.",
+    "detail": {
+      "situation": "Logging food often means searching a database for every item, and Thai dishes and portions can be hard to find. CalMeNow lets you write a meal the way you would say it, in Thai or English.",
+      "built": [
+        "Meal entry by text or photo. If an important detail is missing, such as the size of a drink, the app asks before it estimates.",
+        "Daily targets worked out from your height, weight, age, activity and goal.",
+        "Food lookups in Open Food Facts, plus web search when Gemini is the chosen AI, to support the estimates.",
+        "A calendar of on-target days, and charts for weight, macros and weekly averages.",
+        "A choice of Gemini, OpenAI or Anthropic with your own key. The diary and the key are stored in your browser."
+      ],
+      "seeItWork": "The walkthrough logs a meal, then opens History and Progress and switches to Thai. The diary and the AI answer shown are sample data.",
+      "builtWith": [
+        "React",
+        "Vite",
+        "Gemini, OpenAI and Anthropic APIs",
+        "Open Food Facts",
+        "Firebase Hosting"
+      ]
+    },
+    "link": "https://gen-lang-client-0837526099.web.app",
+    "media": {
+      "card": "calmenow/card.mp4",
+      "cardGif": "calmenow/card.gif",
+      "cardPoster": "calmenow/card-poster.webp",
+      "detail": "calmenow/detail.mp4",
+      "detailPoster": "calmenow/detail-poster.webp"
+    },
+    "alt": "A food diary showing calories left today, then weight and macro charts, then a calendar of logged days."
+  },
+  {
+    "id": "mypin",
+    "title": "MyPin",
+    "place": "Personal project, 2026",
+    "card": "An Android prototype for a private diary of places. Filter saved places by category and the map follows; tap one and it flies to the pin.",
+    "detail": {
+      "situation": "Favorite places end up scattered across chats, screenshots and map apps. MyPin explores keeping them in one private diary. This is an early prototype that uses demo places in San Francisco.",
+      "built": [
+        "A sign-in screen and a map screen in Jetpack Compose, based on Figma designs.",
+        "A map with a pin for each place, category filters the map follows, a button that finds your location, and a list that moves the map to the place you tap.",
+        "Separate domain, data and presentation layers, so the demo places can later be replaced by a real service.",
+        "An AI-assisted workflow: a coding agent wrote both screens from Jira tickets and opened them as pull requests, and the map's bugs were later fixed with Claude Code."
+      ],
+      "seeItWork": "The walkthrough opens the app, finds the current location, filters places by category, and moves between pins. The location, places, ratings and distances are demo data. Map data is from OpenStreetMap.",
+      "builtWith": [
+        "Kotlin",
+        "Jetpack Compose",
+        "MapLibre",
+        "OpenFreeMap",
+        "Koin",
+        "Coroutines",
+        "MVVM and Clean Architecture"
+      ]
+    },
+    "link": "https://github.com/jnjtnutty/MyPin",
+    "media": {
+      "card": "mypin/card.mp4",
+      "cardGif": "mypin/card.gif",
+      "cardPoster": "mypin/card-poster.webp",
+      "detail": "mypin/detail.mp4",
+      "detailPoster": "mypin/detail-poster.webp"
+    },
+    "alt": "A phone shows a map with saved places. The list is filtered to food, and the map moves to each place that is tapped."
+  }
+]
