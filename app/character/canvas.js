@@ -10,18 +10,36 @@
 //
 // This file is the React and browser glue: canvas, camera, light, pointer
 // events, pausing. What the figure DOES each frame is in ./controller.js.
+//
+// SB-15 adds the extras: the husky (./dog.js) and the silver balloon fish
+// (./fish.js). They load after she is on screen, so they never hold her up,
+// and they are the first thing to go on a device that cannot keep the
+// scene smooth (acceptance 5): fish first, then the dog, and only then
+// would anything touch her (nothing here does).
 
-import { Suspense, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Canvas, useFrame, useLoader, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
+
+const { clamp } = THREE.MathUtils;
 import { CharacterController, FRAMING } from './controller';
+import { DogController } from './dog';
+import { BalloonFish } from './fish';
 
 // Copied from character/public/ by scripts/copy-character.mjs before dev and
 // build, so the character folder stays the single source of the model.
 const MODEL_URL = '/character/pattaraporn.glb';
+const DOG_URL = '/character/dog.glb';
+
+// ---- Extras and frame rate (SB-15) ---------------------------------------------
+// Level 2: dog and fish. 1: dog only. 0: neither. Measured over 2 s windows
+// after a 2 s warm-up; a window under `minFps` drops one level. Levels are
+// never raised again in the same visit, so the scene cannot flap between
+// the two. `?extras=0|1|2` in the URL fixes the level (for testing).
+const EXTRAS = { warmUp: 2, window: 2, minFps: 45 };
 
 export default function CharacterCanvas({ journey, active, reducedMotion, onReady }) {
   return (
@@ -74,6 +92,17 @@ function Lights() {
 
 function Character({ journey, reducedMotion, onReady }) {
   const gltf = useLoader(GLTFLoader, MODEL_URL);
+  const [live, setLive] = useState(false); // she has drawn: start loading the extras
+  const forced = useMemo(() => {
+    const v = new URLSearchParams(window.location.search).get('extras');
+    return v === null ? null : clamp(Number(v) || 0, 0, 2);
+  }, []);
+  const [level, setLevel] = useState(forced ?? 2);
+  // The extras' update functions, run in her frame (below) right after her.
+  const extras = useRef({ dog: null, fish: null });
+  const fpsMeter = useRef({ t: 0, frames: 0, warm: 0 });
+  const lastMove = useRef(performance.now());
+  const headCentre = useMemo(() => new THREE.Vector3(), []);
   const { camera, gl, size } = useThree();
   const shadow = useThree((s) => s.scene.getObjectByName('contact-shadow'));
 
@@ -124,13 +153,17 @@ function Character({ journey, reducedMotion, onReady }) {
     const move = (e) => {
       last = { x: e.clientX, y: e.clientY, touch: e.pointerType === 'touch' };
       project();
+      lastMove.current = performance.now();
+      controller.noteInput();
     };
+    // Any other input also ends the petting and restarts its 8 s count.
+    const input = () => controller.noteInput();
     // A finger only "points" while it is down.
     const up = (e) => { if (e.pointerType === 'touch') controller.pointerLeft(); };
     // The mouse left the window (relatedTarget is null when it leaves the page).
     const out = (e) => { if (!e.relatedTarget && e.pointerType !== 'touch') controller.pointerLeft(); };
     // Scrolling moves the hero under a still mouse.
-    const scroll = () => { if (controller.pointer.active) project(); };
+    const scroll = () => { controller.noteInput(); if (controller.pointer.active) project(); };
 
     // Phones and tablets start in the look-around loop until a finger lands.
     controller.pointer.touch = window.matchMedia('(hover: none)').matches;
@@ -142,7 +175,13 @@ function Character({ journey, reducedMotion, onReady }) {
     window.addEventListener('pointercancel', up, opts);
     document.addEventListener('pointerout', out, opts);
     window.addEventListener('scroll', scroll, opts);
+    window.addEventListener('keydown', input, opts);
+    window.addEventListener('wheel', input, opts);
+    window.addEventListener('touchstart', input, opts);
     return () => {
+      window.removeEventListener('keydown', input);
+      window.removeEventListener('wheel', input);
+      window.removeEventListener('touchstart', input);
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerdown', move);
       window.removeEventListener('pointerup', up);
@@ -163,8 +202,12 @@ function Character({ journey, reducedMotion, onReady }) {
   useEffect(() => {
     if (!new URLSearchParams(window.location.search).has('debug-character')) return;
     window.__heroCharacter = controller;
-    return () => { delete window.__heroCharacter; };
-  }, [controller]);
+    window.__heroExtras = { get: () => ({ ...extras.current, level, renderer: gl }), setLevel };
+    return () => { delete window.__heroCharacter; delete window.__heroExtras; };
+  }, [controller, level, gl]);
+
+  // A level that drops the dog takes it away from her too (no petting).
+  useEffect(() => { if (level < 1) controller.dog = null; }, [level, controller]);
 
   // ---- Frame -----------------------------------------------------------------------
   // Two frames after the model is in, the canvas shows the same picture as the
@@ -185,13 +228,70 @@ function Character({ journey, reducedMotion, onReady }) {
     if (state.waveDue && performance.now() >= state.waveDue && !state.waved && controller.sayHi()) {
       state.waved = true;
     }
-    controller.update(Math.min(delta, 0.1), camera);
+    const dt = Math.min(delta, 0.1);
+    controller.update(dt, camera);
     if (shadow) shadow.position.x = controller.x;
-    if (frames.current < 3 && ++frames.current === 3) onReady();
+
+    // The extras, after her: the dog keeps out of her way, so it needs
+    // where she is this frame. The pointer ray is the one she just used.
+    const p = controller.pointer;
+    const pointerRay = p.active && p.inHero ? controller.tmp.ray.ray : null;
+    const now = performance.now();
+    extras.current.dog?.update(dt, camera, {
+      human: controller,
+      // The dog follows a mouse only, like her chase, and only in the hero.
+      ray: pointerRay && !p.touch && controller.chaseEnabled ? pointerRay : null,
+      stillFor: (now - lastMove.current) / 1000,
+      travel: {
+        progress: state.progress,
+        sit: state.sit,
+        moving: controller.travelVelocity !== 0,
+        direction: Math.sign(controller.travelVelocity),
+        velocity: controller.travelVelocity,
+      },
+    });
+    if (extras.current.fish) {
+      // Her head's centre: the head bone is the chin pivot, the face's
+      // middle about 0.18 m above it.
+      const head = controller.bones.head.getWorldPosition(headCentre).setY(headCentre.y + 0.18);
+      extras.current.fish.update(dt, camera, { ray: pointerRay, travel: state.progress, head });
+    }
+
+    // Frame rate: drop one level of extras for each slow window. A long gap
+    // (tab hidden, off screen) is not a slow frame, so it is skipped. Not
+    // with reduced motion: nothing moves then, so nothing can stutter, and
+    // some browsers draw a still page at 30 fps (headless Chrome does).
+    const m = fpsMeter.current;
+    if (forced === null && !reducedMotion && level > 0 && delta < 0.25) {
+      m.warm += delta;
+      if (m.warm > EXTRAS.warmUp) {
+        m.t += delta;
+        m.frames += 1;
+        if (m.t >= EXTRAS.window) {
+          const fps = m.frames / m.t;
+          if (fps < EXTRAS.minFps) {
+            console.info(`Hero 3D at ${fps.toFixed(0)} fps: removing the ${level === 2 ? 'balloon fish' : 'dog'}.`);
+            setLevel(level - 1);
+            m.warm = 0; // give the lighter scene its own warm-up
+          }
+          m.t = 0;
+          m.frames = 0;
+        }
+      }
+    }
+
+    if (frames.current < 3 && ++frames.current === 3) { onReady(); setLive(true); }
   });
 
   return <>
     <primitive object={controller.group} />
+    {live && level >= 2 && <Fish extras={extras} reducedMotion={reducedMotion} />}
+    {live && level >= 1 && (
+      // Its own Suspense: the dog's 1.1 MB arrives after she is on screen.
+      <Suspense fallback={null}>
+        <Dog extras={extras} controller={controller} reducedMotion={reducedMotion} />
+      </Suspense>
+    )}
     <group ref={seat} visible={false}>
       <mesh geometry={geometry} position={[0, 0.105, -0.045]}>
         <meshToonMaterial color="#1c2b4a" />
@@ -201,4 +301,37 @@ function Character({ journey, reducedMotion, onReady }) {
       </mesh>
     </group>
   </>;
+}
+
+function Fish({ extras, reducedMotion }) {
+  const fish = useMemo(() => new BalloonFish({ reducedMotion, count: 3 }), [reducedMotion]);
+  useEffect(() => {
+    extras.current.fish = fish;
+    return () => { extras.current.fish = null; fish.dispose(); };
+  }, [extras, fish]);
+  return <primitive object={fish.group} />;
+}
+
+function Dog({ extras, controller, reducedMotion }) {
+  const gltf = useLoader(GLTFLoader, DOG_URL);
+  const camera = useThree((s) => s.camera);
+  const controllerDog = useMemo(() => {
+    const d = new DogController(clone(gltf.scene), gltf.animations, { reducedMotion, startX: 0 });
+    // Start off the right edge of the picture, so it trots in to its spot
+    // beside her instead of popping up. With reduced motion it is simply
+    // there, seated.
+    if (!reducedMotion) d.x = d.area(camera) + 0.45;
+    return d;
+    // The camera object never changes; only its settings do.
+  }, [gltf, reducedMotion, camera]);
+  useEffect(() => {
+    extras.current.dog = controllerDog;
+    controller.dog = controllerDog;
+    return () => {
+      extras.current.dog = null;
+      if (controller.dog === controllerDog) controller.dog = null;
+      controllerDog.dispose();
+    };
+  }, [extras, controller, controllerDog]);
+  return <primitive object={controllerDog.group} />;
 }
