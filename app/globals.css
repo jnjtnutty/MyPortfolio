@@ -18,7 +18,7 @@ h1, h2, p { margin: 0; }
 header {
   position: sticky;
   top: 0;
-  z-index: 1;
+  z-index: 2;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -86,4 +86,5 @@ footer { padding: var(--space) var(--gutter); font-size: .875rem; }
 }
 
 .character-layer { position: absolute; inset: 0; pointer-events: none; transform-origin: top left; }
-.character-layer[data-travelling] { position: fixed; inset: 0 auto auto 0; }
+/* Keep the travelling character above the sticky Work panel and below the header. */
+.character-layer[data-travelling] { position: fixed; inset: 0 auto auto 0; z-index: 1; }
