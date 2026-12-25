@@ -280,6 +280,41 @@ try {
   }
 
   // ==============================================================================
+  // One fish from eight angles, close up (review), as fish-turnaround.png
+  // ==============================================================================
+  {
+    const pg = await browser.newPage();
+    await pg.setViewport({ width: 1440, height: 900, deviceScaleFactor: 3 });
+    await pg.bringToFront();
+    await pg.goto(BASE + '&extras=2', { waitUntil: 'networkidle0' });
+    await pg.waitForSelector('.character-stage.is-live');
+    await sleep(1500);
+    for (let k = 0; k < 8; k++) {
+      // Yaw -pi/2 turns the fish's nose (+x) to the camera; then 45 degrees a step.
+      const box = await pg.evaluate((yaw) => {
+        const { fish } = window.__heroExtras.get();
+        fish.reducedMotion = true; // hold it still; its yaw is then left alone
+        const f = fish.fish[0];
+        f.yaw = yaw;
+        const c = window.__heroCharacter;
+        const r = document.querySelector('.character-stage canvas').getBoundingClientRect();
+        const pr = (x, y) => {
+          const v = c.bones.root.position.clone().set(x, y, f.z).project(c.camera);
+          return [r.left + (v.x + 1) / 2 * r.width, r.top + (1 - v.y) / 2 * r.height];
+        };
+        const [x0, y0] = pr(f.pos.x - 0.13, f.pos.y + 0.11);
+        const [x1, y1] = pr(f.pos.x + 0.13, f.pos.y - 0.15);
+        return { x: x0, y: y0, width: x1 - x0, height: y1 - y0 };
+      }, -Math.PI / 2 + k * Math.PI / 4);
+      await sleep(150);
+      await pg.screenshot({ path: path.join(out, `fish-turn-${k}.png`), clip: box });
+    }
+    await pg.close();
+    execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-start_number', '0', '-i', path.join(out, 'fish-turn-%d.png'),
+      '-vf', 'scale=240:-1,tile=4x2', '-frames:v', '1', path.join(out, 'fish-turnaround.png')]);
+  }
+
+  // ==============================================================================
   // Sizes
   // ==============================================================================
   for (const [name, opts] of [

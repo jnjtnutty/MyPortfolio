@@ -65,8 +65,8 @@ const EDGE = { side: 0.12, top: 0.12, bottom: 0.45 };
 // ==============================================================================
 //
 // A fish, about 0.15 m long at size 1, facing +x: a round body, short
-// spikes on its back and sides (a puffer), a fan tail, two side fins and
-// pouting lips. Eyes are a separate geometry so they can be dark.
+// spikes on its back and sides (a puffer), a fan tail and pouting lips.
+// Eyes are a separate geometry so they can be dark.
 
 function bodyGeometry() {
   const parts = [];
@@ -99,15 +99,8 @@ function bodyGeometry() {
   tail.translate(-0.088, 0, 0);
   add(tail);
 
-  // Side fins, swept back.
-  for (const side of [1, -1]) {
-    const fin = new THREE.ConeGeometry(0.016, 0.034, 4, 1);
-    fin.scale(1, 1, 0.3);
-    fin.rotateX(side * 1.1);
-    fin.rotateY(side * 0.5);
-    fin.translate(0.0, -0.012, side * 0.058);
-    add(fin);
-  }
+  // No side fins: small flat fins read as loose shards on the turnaround
+  // renders, and at hero size they were not visible anyway.
 
   // Lips: a little ring at the front.
   const lips = new THREE.TorusGeometry(0.011, 0.005, 6, 14);
