@@ -70,7 +70,7 @@ try {
     return {
       time: c.time, x: c.x, running: c.running, runWeight: c.runWeight, waveWeight: c.waveWeight,
       waving: c.wave.isRunning(), waveTime: c.wave.time,
-      look: JSON.parse(JSON.stringify(c.look)), reach: c.reach, caught: c.caught, grip: { ...c.grip },
+      look: JSON.parse(JSON.stringify(c.look)), reach: { ...c.reach }, hands: c.hands, caught: c.caught, grip: { ...c.grip },
       halfWidth: c.halfWidth,
     };
   });

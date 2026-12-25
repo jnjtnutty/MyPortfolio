@@ -139,17 +139,22 @@ source of the model.
   (time constants 0.5 s and 0.25 s), inside the limits below. The eye layer
   exists but its limits are 0 (painted eyes).
 - **Chase (hero only, mouse only):** she runs along the floor toward the
-  pointer and stops under it, within the visible width of the character
-  frame minus 0.45 m on each side (about ±0.22 m at 1440 px wide, almost
-  nothing at 768 px).
-- **Two-handed catch (SB-24, hero only, mouse only):** standing still with
-  the pointer within 0.5 m of her chest and no more than 0.3 m to either
-  side, both arms reach for it with the fingers open, one hand each side of
-  the cursor, in front of her body and no higher than her chin. When both
-  palms get there (within 5 cm) the hands cup round the cursor. When it
-  moves away, the hands come down from where they were and the fingers open
-  and relax (back to rest in about half a second, never a jump). Off with
-  reduced motion, while running, during a wave, and when
+  pointer and stops when it is one arm's reach (0.16 m) to her side, within
+  the visible width of the character frame minus 0.45 m on each side (about
+  ±0.22 m at 1440 px wide, almost nothing at 768 px). She sets off again once
+  it is 0.28 m away.
+- **Catch (SB-24, hero only, mouse only):** standing still with the pointer
+  within 0.5 m, she reaches for it with open fingers and closes her hand(s)
+  on it when the palm gets there (within 5 cm):
+  - pointer **at her side** (more than 0.10 m from the middle of her body,
+    across the screen): the arm on that side, palm onto the cursor, as in
+    the SB-11 demo;
+  - pointer **over the middle of her body** (within 0.07 m): both arms, one
+    hand each side of the cursor, in front of her body and no higher than
+    her chin. In between she keeps what she was doing.
+  When it moves away, the hands come down from where they were and the
+  fingers open and relax (back to rest in about half a second). Off with
+  reduced motion, on touch screens, while running, during a wave, and when
   `controller.chaseEnabled` is false. SB-14 sets that during its scroll
   animations and during `sit`.
 - **Wave:** "Say hi" or a click on her. Presses during a wave are ignored.

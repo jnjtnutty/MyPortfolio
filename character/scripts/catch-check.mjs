@@ -12,9 +12,10 @@
 //   catch-*.png       reaching, caught, letting go, relaxed, from the stage
 //   results.json      grip, reach and palm distance over time, and the gates
 //
-// Sequence: pointer above her head (look only) -> in front of her chest
-// (both hands reach and close) -> away to the side (hands open and relax)
-// -> in front of her face (catch again) -> away. Then the gates of
+// Sequence: pointer above her head (look only) -> far to one side (she runs,
+// stops with it at her side and catches it with one hand) -> onto the
+// middle of her body (both hands) -> far to the other side (runs, one hand)
+// -> up out of reach (hands open and relax). Then the gates of
 // acceptance 3: a wave, `chaseEnabled = false` (SB-14 / sit) and reduced
 // motion must all keep her from reaching.
 
@@ -49,10 +50,18 @@ const state = (page) => page.evaluate(() => {
   const c = window.__heroCharacter;
   return {
     t: Number(c.time.toFixed(3)), x: Number(c.x.toFixed(3)), running: c.running, waving: c.wave.isRunning(),
-    reach: Number(c.reach.toFixed(3)), caught: c.caught,
+    reachL: Number(c.reach.L.toFixed(3)), reachR: Number(c.reach.R.toFixed(3)), hands: c.hands, caught: c.caught,
     gripL: Number(c.grip.L.toFixed(3)), gripR: Number(c.grip.R.toFixed(3)),
   };
 });
+
+/** Page coordinates of a world point at absolute x (metres from the middle of the run area). */
+const screenAt = (page, x, y, z = 0.06) => page.evaluate((xx, yy, zz) => {
+  const c = window.__heroCharacter;
+  const v = c.bones.root.position.clone().set(xx, yy, zz).project(c.camera);
+  const r = document.querySelector('.character-stage canvas').getBoundingClientRect();
+  return { x: r.left + (v.x + 1) / 2 * r.width, y: r.top + (1 - v.y) / 2 * r.height };
+}, x, y, z);
 
 /** Page coordinates of a world point on her (relative to her current x). */
 const screenOf = (page, dx, y, z = 0.06) => page.evaluate((ddx, yy, zz) => {
@@ -97,32 +106,39 @@ try {
   const log = [];
   const recorder = await page.screencast({ path: path.join(out, 'catch.webm') });
 
+  // Look only: above her head.
   let p = await screenOf(page, 0, 1.45);
   await page.mouse.move(p.x, p.y, { steps: 10 });
-  await watch(page, 'above head (look only)', 1500, log);
+  await watch(page, 'above head (look only)', 1200, log);
 
-  p = await screenOf(page, 0, 0.46);
-  await page.mouse.move(p.x, p.y, { steps: 25 });
-  await watch(page, 'in front of chest', 350, log);
-  await shot('1-reaching');
-  await watch(page, 'in front of chest', 2400, log);
-  await shot('2-caught');
+  // Far to her right (screen left) at hand height: she runs, stops with it
+  // at her side, and catches it with that one hand.
+  p = await screenAt(page, -0.42, 0.42);
+  await page.mouse.move(p.x, p.y, { steps: 20 });
+  await watch(page, 'left side: run + one hand', 500, log);
+  await shot('1-running');
+  await watch(page, 'left side: run + one hand', 2300, log);
+  await shot('2-one-hand-left');
 
-  p = await screenOf(page, 0.15, 1.4); // out of reach: above her cap
+  // Onto the middle of her body: both hands.
+  const me = await state(page);
+  p = await screenAt(page, me.x, 0.46);
+  await page.mouse.move(p.x, p.y, { steps: 15 });
+  await watch(page, 'middle: two hands', 2300, log);
+  await shot('3-two-hands');
+
+  // Far to the other side: she runs across and catches one-handed.
+  p = await screenAt(page, 0.42, 0.45);
+  await page.mouse.move(p.x, p.y, { steps: 20 });
+  await watch(page, 'right side: run + one hand', 3000, log);
+  await shot('4-one-hand-right');
+
+  // Up out of reach: she lets go and relaxes.
+  p = await screenOf(page, 0.1, 1.42);
   await page.mouse.move(p.x, p.y, { steps: 20 });
   await watch(page, 'moved away', 300, log);
-  await shot('3-letting-go');
+  await shot('5-letting-go');
   await watch(page, 'moved away', 1700, log);
-  await shot('4-relaxed');
-
-  p = await screenOf(page, 0.02, 0.62);
-  await page.mouse.move(p.x, p.y, { steps: 25 });
-  await watch(page, 'in front of face', 2600, log);
-  await shot('5-caught-high');
-
-  p = await screenOf(page, -0.1, 1.4);
-  await page.mouse.move(p.x, p.y, { steps: 20 });
-  await watch(page, 'away again', 2200, log);
   await recorder.stop();
 
   // Catch pose from other angles, for review. The page camera is fixed, so
@@ -156,7 +172,8 @@ try {
     const firstCaught = ss.find((s) => s.caught);
     return [ph, {
       seconds: Number((last.t - ss[0].t).toFixed(2)),
-      end: { reach: last.reach, caught: last.caught, gripL: last.gripL, gripR: last.gripR, x: last.x },
+      end: { hands: last.hands, reachL: last.reachL, reachR: last.reachR, caught: last.caught, gripL: last.gripL, gripR: last.gripR, x: last.x },
+      ranFrom: ss[0].x,
       caughtAfter: firstCaught ? Number((firstCaught.t - ss[0].t).toFixed(2)) : null,
     }];
   }));
@@ -168,7 +185,7 @@ try {
   results.gripLargestStepBetweenSamples = Number(maxStep.toFixed(3));
   // Release: from moving away to fingers and arms back within 0.05 of relaxed.
   const away = log.filter((s) => s.phase === 'moved away');
-  const relaxed = away.find((s) => Math.abs(s.gripL) < 0.05 && Math.abs(s.gripR) < 0.05 && s.reach < 0.05);
+  const relaxed = away.find((s) => Math.abs(s.gripL) < 0.05 && Math.abs(s.gripR) < 0.05 && s.reachL < 0.05 && s.reachR < 0.05);
   results.releaseToRelaxedSeconds = relaxed ? Number((relaxed.t - away[0].t).toFixed(2)) : null;
   results.log = log;
 
@@ -183,7 +200,7 @@ try {
   const wave = [];
   await watch(page, 'wave', 1500, wave);
   const waving = wave.filter((s) => s.waving);
-  results.duringWave = { samplesWaving: waving.length, maxReach: Math.max(0, ...waving.map((s) => s.reach)) };
+  results.duringWave = { samplesWaving: waving.length, maxReach: Math.max(0, ...waving.map((s) => Math.max(s.reachL, s.reachR))) };
 
   // SB-14 scroll animations and `sit` switch the chase off: chaseEnabled = false.
   await sleep(2500);
@@ -191,7 +208,7 @@ try {
   await page.evaluate(() => { window.__heroCharacter.chaseEnabled = false; });
   const off = [];
   await watch(page, 'chaseEnabled false', 2500, off);
-  results.chaseDisabled = { before: { caught: before.caught, reach: before.reach }, end: off[off.length - 1] };
+  results.chaseDisabled = { before: { caught: before.caught, reachL: before.reachL, reachR: before.reachR }, end: off[off.length - 1] };
   await page.evaluate(() => { window.__heroCharacter.chaseEnabled = true; });
   await page.close();
 
@@ -203,7 +220,7 @@ try {
     const s = [];
     await watch(rm, 'reduced', 2500, s);
     results.reducedMotion = {
-      maxReach: Math.max(...s.map((v) => v.reach)),
+      maxReach: Math.max(...s.map((v) => Math.max(v.reachL, v.reachR))),
       maxGrip: Math.max(...s.map((v) => Math.max(Math.abs(v.gripL), Math.abs(v.gripR)))),
     };
     await rm.close();
