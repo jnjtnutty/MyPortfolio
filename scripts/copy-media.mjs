@@ -8,3 +8,15 @@ mkdirSync('public/character', { recursive: true });
 for (const file of ['pattaraporn.glb', 'dog.glb']) {
   copyFileSync(`character/public/${file}`, `public/character/${file}`);
 }
+
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+
+const projects = JSON.parse(readFileSync('projects.json', 'utf8'));
+for (const { media } of projects) {
+  for (const file of [media.cardPoster, media.card, media.cardGif].filter(Boolean)) {
+    const destination = join('public/work', file);
+    mkdirSync(dirname(destination), { recursive: true });
+    copyFileSync(file, destination);
+  }
+}

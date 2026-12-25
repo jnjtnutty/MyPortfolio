@@ -171,7 +171,7 @@ Code only, in the repository root: `app/character/dog.js`, `app/character/fish.j
 and step 5 of `app/character/controller.js`. No model file changed: the dog is
 `public/dog.glb` from SB-12 with its `idle`, `sit` and `follow` clips, the fish
 are built in code, and the petting is a procedural pose on the human's
-existing bones (no new clip). `scripts/copy-character.mjs` now copies
+existing bones (no new clip). `scripts/copy-media.mjs` now copies
 `dog.glb` to `public/character/` as well.
 
 - **Dog follows the cursor** (mouse in the hero only, like her chase): it

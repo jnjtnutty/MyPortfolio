@@ -3,9 +3,9 @@
   "version": "1.0.0",
   "description": "",
   "scripts": {
-    "predev": "node scripts/copy-character.mjs",
+    "predev": "node scripts/copy-media.mjs",
     "dev": "next dev",
-    "prebuild": "node scripts/copy-character.mjs",
+    "prebuild": "node scripts/copy-media.mjs",
     "build": "next build",
     "start": "next start"
   },

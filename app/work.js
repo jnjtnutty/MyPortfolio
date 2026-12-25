@@ -3,7 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
-import { projects } from "./projects";
+import projects from "../projects.json";
+import CardMedia from "./card-media";
 import "./work.css";
 
 gsap.registerPlugin(ScrollTrigger);
@@ -13,6 +14,7 @@ export default function Work() {
   const track = useRef(null);
   const navigate = useRef(null);
   const [active, setActive] = useState(0);
+  const [reduced, setReduced] = useState(true);
   const last = projects.length - 1;
 
   useEffect(() => {
@@ -26,6 +28,7 @@ export default function Work() {
       all: "all",
     }, ({ conditions }) => {
       setActive(0);
+      setReduced(conditions.reduce);
       if (conditions.reduce || last < 1) return;
       const desktop = conditions.desktop;
       root.dataset.mode = desktop ? "pinned" : "swipe";
@@ -70,9 +73,9 @@ export default function Work() {
     <div className="work-panel">
       <div className="work-heading"><h2 id="work-title">Work</h2><span className="work-seat" /></div>
       <div className="work-row" ref={track} tabIndex={0} aria-label="Projects" role="group">
-        {projects.map(([title, place], i) => <article key={title} data-active={active === i}>
-          <span className="work-media">Media placeholder</span>
-          <div className="work-caption"><h3>{title}</h3><p>{place}</p></div>
+        {projects.map((project, i) => <article key={project.id} data-active={active === i}>
+          <CardMedia project={project} active={active === i} reduced={reduced} select={() => setActive(i)} />
+          <div className="work-caption"><h3>{project.title}</h3><p>{project.place}</p></div>
         </article>)}
       </div>
       <div className="work-controls">

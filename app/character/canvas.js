@@ -29,7 +29,7 @@ import { CharacterController, FRAMING } from './controller';
 import { DogController } from './dog';
 import { BalloonFish } from './fish';
 
-// Copied from character/public/ by scripts/copy-character.mjs before dev and
+// Copied from character/public/ by scripts/copy-media.mjs before dev and
 // build, so the character folder stays the single source of the model.
 const MODEL_URL = '/character/pattaraporn.glb';
 const DOG_URL = '/character/dog.glb';
