@@ -5,7 +5,8 @@
 //   npm run verify
 //
 // Loads public/pattaraporn.glb with the stock GLTFLoader in headless Chrome,
-// then checks: all fixed bone names present, clips idle/wave/sit present,
+// then checks: all fixed bone names and (SB-24) the 20 finger bones present,
+// clips idle/wave/sit/run present,
 // file size <= 5 MB. Prints a JSON report and exits non-zero on failure.
 
 import { stat } from 'node:fs/promises';
@@ -13,11 +14,14 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { createServer } from 'vite';
 import puppeteer from 'puppeteer';
-import { BONE_NAMES } from '../src/rig.js';
+import { BONE_NAMES, FINGER_CURL_AXES } from '../src/rig.js';
+
+// SB-24: the 20 finger bones of the open hands, on top of the 22 contract names.
+const FINGER_BONES = Object.keys(FINGER_CURL_AXES);
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const glb = path.join(root, 'public/pattaraporn.glb');
-const REQUIRED_CLIPS = ['idle', 'wave', 'sit'];
+const REQUIRED_CLIPS = ['idle', 'wave', 'sit', 'run'];
 const MAX_BYTES = 5_000_000; // SB-23: "under 5,000,000 bytes"
 
 const server = await createServer({ root, logLevel: 'error', server: { port: 5179, strictPort: true } });
@@ -37,6 +41,7 @@ try {
 
 const bytes = (await stat(glb)).size;
 const missingBones = BONE_NAMES.filter((n) => !report.bones.includes(n));
+const missingFingers = FINGER_BONES.filter((n) => !report.bones.includes(n));
 const missingClips = REQUIRED_CLIPS.filter((n) => !report.clips.some((c) => c.name === n));
 const result = {
   file: path.relative(root, glb),
@@ -46,11 +51,13 @@ const result = {
   checks: {
     allBonesPresent: missingBones.length === 0,
     missingBones,
+    allFingerBonesPresent: missingFingers.length === 0,
+    missingFingers,
     allClipsPresent: missingClips.length === 0,
     missingClips,
     underFiveMB: bytes < MAX_BYTES,
   },
 };
 console.log(JSON.stringify(result, null, 2));
-const ok = result.checks.allBonesPresent && result.checks.allClipsPresent && result.checks.underFiveMB;
+const ok = result.checks.allBonesPresent && result.checks.allFingerBonesPresent && result.checks.allClipsPresent && result.checks.underFiveMB;
 process.exit(ok ? 0 : 1);

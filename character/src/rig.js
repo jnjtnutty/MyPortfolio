@@ -17,6 +17,7 @@
 // identity rest rotation and clips are plain offsets from it.
 
 import * as THREE from 'three';
+import { FINGER_BONE_NAMES, curlAxes, fingerJoints } from './hand.js';
 
 export const BONE_NAMES = [
   'root', 'hips', 'spine', 'chest', 'neck', 'head', 'eyeL', 'eyeR',
@@ -39,7 +40,7 @@ const LEFT = [
 ];
 const mirror = ([name, parent, [x, y, z]]) => [name.replace(/L$/, 'R'), parent.replace(/L$/, 'R'), [-x, y, z]];
 
-export const JOINTS = [
+const BODY_JOINTS = [
   ['root', null, [0, 0, 0]],
   ['hips', 'root', [0, 0.37, -0.01]],
   ['spine', 'hips', [0, 0.43, -0.01]],
@@ -53,6 +54,21 @@ export const JOINTS = [
   ...LEFT,
   ...LEFT.map(mirror),
 ];
+
+// SB-24: two-segment fingers and thumb on each open hand (src/hand.js),
+// placed from the wrist and elbow above. These 20 bones are additions; the
+// 22 contract names above are unchanged.
+export const ALL_BONE_NAMES = [...BONE_NAMES, ...FINGER_BONE_NAMES];
+const bindWorld = Object.fromEntries(BODY_JOINTS.map(([name, , p]) => [name, new THREE.Vector3().fromArray(p)]));
+export const JOINTS = [...BODY_JOINTS, ...fingerJoints(bindWorld)];
+
+// Curl axis of every finger bone in its own space (identity rest rotations,
+// so the bind-pose axis), as plain arrays: rotating a finger bone about its
+// axis by a positive angle closes it toward the palm. Used by the clips and
+// by the page's catch.
+export const FINGER_CURL_AXES = Object.fromEntries(
+  Object.entries(curlAxes(bindWorld)).map(([name, v]) => [name, v.toArray()]),
+);
 
 /**
  * Build the bones in their bind pose. `overrides` may replace the world

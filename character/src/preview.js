@@ -69,18 +69,30 @@ const VIEWS = {
   faceSide: { az: Math.PI / 2, el: 0.02, dist: 1.05, y: 0.86 },
   faceBack: { az: Math.PI * 0.85, el: 0.05, dist: 1.3, y: 0.8 },
   hero: { az: Math.PI * 0.12, el: 0.06, dist: 2.95, y: 0.6 },
+  // SB-24: close-ups of the open hands (they hang at about 0.27 m) and of
+  // the two-handed catch in front of the chest.
+  hands: { az: 0, el: 0.05, dist: 1.3, y: 0.33 },
+  handsThreeQuarter: { az: Math.PI * 0.22, el: 0.05, dist: 1.3, y: 0.33 },
+  handsSide: { az: Math.PI / 2, el: 0.05, dist: 1.3, y: 0.33 },
+  handClose: { az: Math.PI * 0.3, el: 0.1, dist: 0.55, y: 0.29, x: 0.21 },
+  waveHand: { az: 0, el: 0.05, dist: 1.0, y: 0.72, x: -0.15 },
+  catch: { az: Math.PI * 0.18, el: 0.12, dist: 1.6, y: 0.5 },
+  catchSide: { az: Math.PI * 0.5, el: 0.1, dist: 1.6, y: 0.5 },
+  armpitR: { az: -Math.PI * 0.5, el: 0.05, dist: 0.9, y: 0.42 },
+  armpitL: { az: Math.PI * 0.5, el: 0.05, dist: 0.9, y: 0.42 },
 };
 let view = { ...VIEWS.front };
 let turn = 0; // extra azimuth from the turntable
 
 function placeCamera() {
   const az = view.az + turn;
+  const x = view.x ?? 0; // a view may aim off-centre (one hand close up)
   camera.position.set(
-    Math.sin(az) * Math.cos(view.el) * view.dist,
+    x + Math.sin(az) * Math.cos(view.el) * view.dist,
     view.y + Math.sin(view.el) * view.dist,
     Math.cos(az) * Math.cos(view.el) * view.dist,
   );
-  camera.lookAt(0, view.y, 0);
+  camera.lookAt(x, view.y, 0);
 }
 
 function resize() {
