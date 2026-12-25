@@ -1,3 +1,8 @@
+@keyframes shelf-bob {
+  50% {
+    transform: translateY(-6px);
+  }
+}
 @keyframes vinyl-spin {
   to {
     transform: rotate(360deg);
@@ -11,8 +16,9 @@
   }
   .recs {
     display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
-    row-gap: 28px;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    row-gap: 40px;
+    align-items: start;
   }
   .cell {
     min-width: 0;
@@ -166,7 +172,7 @@
       animation: none;
     }
   }
-  @container (max-width:700px) {
+  @container (width < 700px) {
     .recs {
       grid-template-columns: repeat(2, minmax(0, 1fr));
     }
@@ -192,22 +198,114 @@
   #work-title {
     font-size: clamp(48px, 8vw, 80px);
     line-height: 1;
-    margin: 0 0 56px;
+    margin: 0 0 72px;
   }
   .top,
   .caption {
     display: block;
   }
   .caption {
-    padding: 10px 11% 0;
+    padding: 18px 11% 0;
+    min-height: 62px;
+    font-size: 17px;
   }
   .peek {
     background: radial-gradient(circle, var(--record) 24%, #1c2b4a 25%);
   }
   .work-seat {
+    position: absolute;
+    bottom: 0;
+    right: -3.85%;
+    height: 138%;
+    aspect-ratio: 3/4;
+  }
+  .stand {
+    order: 3;
+  }
+  .shelf-husky {
+    position: absolute;
+    height: 34%;
+    bottom: 0;
+    right: 80%;
+    max-width: none;
+  }
+  .shelf-balloon {
+    position: absolute;
+    top: 4%;
+    right: 83%;
+    width: 32%;
+    animation: shelf-bob 4s ease-in-out infinite;
+  }
+  .shelf-balloon img {
+    display: block;
+    width: 100%;
+  }
+  .shelf-balloon::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    height: 140%;
+    border-left: 1px solid #8b93a3;
+  }
+  .photo-sleeve {
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
     aspect-ratio: 1;
-    width: 78%;
-    margin: auto;
+    border-radius: 4px;
+    box-shadow: 0 6px 16px rgba(28, 43, 74, 0.1);
+  }
+  .photo-sleeve img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    filter: grayscale(1) contrast(1.08) brightness(1.06);
+  }
+  .photo-sleeve::before,
+  .photo-sleeve::after {
+    content: "";
+    position: absolute;
+    z-index: 1;
+  }
+  .photo-sleeve::before {
+    inset: 0;
+    background: var(--tint);
+    mix-blend-mode: multiply;
+  }
+  .photo-sleeve::after {
+    inset: 6%;
+    border: 1.5px solid rgba(246, 239, 228, 0.85);
+    border-radius: 2px;
+  }
+  .photo-sleeve span {
+    position: absolute;
+    z-index: 2;
+    left: 10%;
+    bottom: 9%;
+    color: #f6efe4;
+    font: 400 clamp(11px, 1.2cqw, 18px)/1 var(--display);
+    text-shadow: 0 1px 6px rgba(28, 43, 74, 0.35);
+  }
+  @container (width < 700px) {
+    .recs {
+      row-gap: 36px;
+    }
+    .caption {
+      padding-top: 14px;
+      min-height: 58px;
+      font-size: 15px;
+    }
+    .stand .work-seat {
+      height: 130%;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .shelf-balloon {
+      animation: none;
+    }
+  }
+  .turntable {
+    min-width: 0;
   }
   .stage {
     border: 0;

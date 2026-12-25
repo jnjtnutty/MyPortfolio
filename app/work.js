@@ -17,8 +17,26 @@ const RECORDS = projects
       vinyl: `linear-gradient(135deg,transparent,${color}), ${color}aa`,
     };
   });
+const photos = [
+  { name: "climb", tint: "#9CC3DF" },
+  { name: "paddle", tint: "#D9C3A0" },
+  { name: "panda", tint: "#6A7BA0" },
+];
+function shuffle(items) {
+  const pool = [...items];
+  for (let end = pool.length - 1; end > 0; end--) {
+    const index = Math.floor(Math.random() * (end + 1));
+    [pool[index], pool[end]] = [pool[end], pool[index]];
+  }
+  return pool;
+}
 export default class Work extends Component {
-  state = { open: null, last: 0, playing: true };
+  state = {
+    sleeves: [...RECORDS, ...photos],
+    open: null,
+    last: 0,
+    playing: true,
+  };
   r = {};
   ref(k) {
     this.refs_ = this.refs_ || {};
@@ -33,6 +51,12 @@ export default class Work extends Component {
     return matchMedia("(prefers-reduced-motion: reduce)").matches;
   }
   componentDidMount() {
+    const [first, ...rest] = shuffle(RECORDS);
+    if (first)
+      this.setState({
+        sleeves: [first, ...shuffle([...rest, ...photos])],
+        last: first.i,
+      });
     this.mq = matchMedia("(prefers-reduced-motion: reduce)");
     this.onMq = () => this.setState({ playing: !this.mq.matches });
     this.mq.addEventListener("change", this.onMq);
@@ -190,7 +214,9 @@ export default class Work extends Component {
     const done = () => {
       this.busy = false;
       this.r.stage.close();
-      const s = this.r.shelf.querySelectorAll(".rec")[this.state.open];
+      const s = this.r.shelf.querySelector(
+        `[data-project="${this.state.open}"]`,
+      );
       this.setState(
         { open: null },
         () => s && s.focus({ preventScroll: true }),
@@ -198,7 +224,9 @@ export default class Work extends Component {
     };
     if (this.calm()) return done();
     this.busy = true;
-    this.src = this.r.shelf.querySelectorAll(".rec")[this.state.open];
+    this.src = this.r.shelf.querySelector(
+      `[data-project="${this.state.open}"]`,
+    );
     const f = this.from();
     this.r.disc.animate(
       [{ transform: "translateX(52%)" }, { transform: "translateX(0)" }],
@@ -231,7 +259,11 @@ export default class Work extends Component {
   }
   step(n) {
     if (this.busy || this.state.open === null) return;
-    const i = (this.state.open + n + RECORDS.length) % RECORDS.length;
+    const projects = this.state.sleeves.filter((record) => record.href);
+    const current = projects.findIndex(
+      (record) => record.i === this.state.open,
+    );
+    const i = projects[(current + n + projects.length) % projects.length].i;
     this.setState({ open: i, last: i }, () => {
       if (this.calm()) return;
       const E = "cubic-bezier(.2,.85,.2,1)";
@@ -260,7 +292,7 @@ export default class Work extends Component {
       cur,
       last: RECORDS[last],
       isOpen: open !== null,
-      counter: `${cur.i + 1} / ${RECORDS.length}`,
+      counter: `${this.state.sleeves.filter((record) => record.href).findIndex((record) => record.i === cur.i) + 1} / ${RECORDS.length}`,
       spinClass: "spin",
       playState: playing ? "running" : "paused",
       playLabel: playing ? "Pause" : "Play",
@@ -333,25 +365,68 @@ export default class Work extends Component {
         <div className="shelf" ref={shelfRef}>
           <h2 id="work-title">Work</h2>
           <div className="recs">
-            {records.map((r) => (
-              <button
-                key={r.href}
-                type="button"
-                className="rec"
-                onClick={r.pick}
-                aria-label={"Open " + r.title}
-              >
-                <span className="top">
-                  <span className="slv" style={{ visibility: r.vis }}>
-                    <span className="peek" style={{ "--record": r.color }} />
-                    <img className="cov" loading="lazy" src={r.img} alt="" />
+            {this.state.sleeves.map((sleeve, slot) => {
+              const order = slot < 3 ? slot : slot + 2;
+              if (sleeve.name)
+                return (
+                  <div key={sleeve.name} aria-hidden="true" style={{ order }}>
+                    <div className="top">
+                      <div
+                        className="photo-sleeve"
+                        style={{ "--tint": sleeve.tint }}
+                      >
+                        <img
+                          src={"/sleeves/" + sleeve.name + ".webp"}
+                          width="560"
+                          height="560"
+                          alt=""
+                          loading="lazy"
+                        />
+                        <span>Pattaraporn.</span>
+                      </div>
+                    </div>
+                    <div className="caption" />
+                  </div>
+                );
+              const r = records[sleeve.i];
+              return (
+                <button
+                  key={r.href}
+                  data-project={r.i}
+                  style={{ order }}
+                  type="button"
+                  className="rec"
+                  onClick={r.pick}
+                  aria-label={"Open " + r.title}
+                >
+                  <span className="top">
+                    <span className="slv" style={{ visibility: r.vis }}>
+                      <span className="peek" style={{ "--record": r.color }} />
+                      <img className="cov" loading="lazy" src={r.img} alt="" />
+                    </span>
                   </span>
-                </span>
-                <span className="caption">{r.title}</span>
-              </button>
-            ))}
-            <span className="work-seat" aria-hidden="true" />
-            <div className="cell" style={{ order: "6" }}>
+                  <span className="caption">{r.title}</span>
+                </button>
+              );
+            })}
+            <div className="stand" aria-hidden="true">
+              <div className="top">
+                <div className="box">
+                  <div className="work-seat">
+                    <img
+                      className="shelf-husky"
+                      alt=""
+                      src="/sleeves/husky.webp"
+                    />
+                    <span className="shelf-balloon">
+                      <img alt="" src="/sleeves/fish.webp" />
+                    </span>
+                  </div>
+                </div>
+              </div>
+              <div className="caption" />
+            </div>
+            <div className="cell turntable" style={{ order: 4 }}>
               <div className="top">
                 <div className="box">
                   <svg
@@ -593,9 +668,6 @@ export default class Work extends Component {
                     >
                       {playLabel}
                     </button>
-                    <a className="btn solid" href={cur.href}>
-                      View project
-                    </a>
                   </div>
                 </div>
               </div>

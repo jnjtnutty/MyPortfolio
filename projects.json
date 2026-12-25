@@ -1,6 +1,7 @@
 [
   {
     "id": "poke-lab",
+    "color": "#D09050",
     "title": "poke.lab",
     "place": "Personal project, 2026",
     "card": "A playful website for an imaginary poke bowl shop. Scroll to see a bowl come apart layer by layer, then drag in ingredients to build your own.",
@@ -32,6 +33,7 @@
   },
   {
     "id": "calmenow",
+    "color": "#D0F0F0",
     "title": "CalMeNow",
     "place": "Personal project, 2026",
     "card": "A food diary in English and Thai. Type what you ate in your own words, and AI estimates the calories, protein, carbs and fat against your daily target.",
@@ -65,6 +67,7 @@
   },
   {
     "id": "mypin",
+    "color": "#B0D0D0",
     "title": "MyPin",
     "place": "Personal project, 2026",
     "card": "An Android prototype for a private diary of places. Filter saved places by category and the map follows; tap one and it flies to the pin.",
