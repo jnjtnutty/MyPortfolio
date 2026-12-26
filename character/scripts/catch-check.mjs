@@ -5,7 +5,7 @@
 //   (repo root) npm run build
 //   (character) npm run catch-check
 //
-// Starts `next start` on the production build and drives the hero in
+// Serves the static export in out/ and drives the hero in
 // headless Chrome with a real mouse (a red dot marks it in the video). It
 // writes to renders/catch/ (not committed):
 //   catch.webm / catch.mp4 / catch.gif   the sequence below, real time
@@ -32,7 +32,7 @@ await mkdir(out, { recursive: true });
 
 const PORT = 3124;
 const URL = `http://localhost:${PORT}/?debug-character`;
-const server = spawn('npx', ['next', 'start', '-p', String(PORT)], { cwd: repo, stdio: 'ignore' });
+const server = spawn('npx', ['--yes', 'serve@latest', 'out', '-l', String(PORT)], { cwd: repo, stdio: 'ignore' });
 const browser = await puppeteer.launch({ headless: true, args: ['--use-angle=metal', '--enable-gpu'] });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const results = {};

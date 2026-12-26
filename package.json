@@ -7,7 +7,7 @@
     "dev": "next dev",
     "prebuild": "node scripts/copy-media.mjs",
     "build": "next build",
-    "start": "next start"
+    "start": "npx serve@latest out"
   },
   "dependencies": {
     "@fontsource-variable/bricolage-grotesque": "^5.3.2",
@@ -19,5 +19,6 @@
     "react-dom": "^19.3.1",
     "three": "^0.188.0"
   },
-  "private": true
+  "private": true,
+  "type": "module"
 }

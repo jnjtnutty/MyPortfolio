@@ -29,7 +29,8 @@ what was generated and what was built by hand.
 | --- | --- |
 | `public/pattaraporn.glb` | The rigged, animated human (610,420 bytes, quantized; one mesh, one 1024 px JPEG texture) |
 | `public/dog.glb` | The rigged, animated dog, separate so it can be placed and animated on its own (1.13 MB). 0.50 m tall, paws at y = 0, facing +Z |
-| `public/pattaraporn-still.png` | Transparent 900 x 1200 still for first paint and reduced motion |
+| `public/pattaraporn-still.webp` | Transparent 900 x 1200 still for first paint and reduced motion |
+| `public/pattaraporn-still.png` | Source of the WebP above, written by `npm run render`. Convert it again (WebP, quality 75) after each render |
 | `src/limits.js` | Safe look angles for mouse-follow and `applyLook()` |
 
 Shading is plain smooth `MeshStandardMaterial` with Meshy's texture. There is

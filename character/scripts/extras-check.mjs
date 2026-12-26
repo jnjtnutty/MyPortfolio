@@ -23,7 +23,7 @@ await mkdir(out, { recursive: true });
 
 const PORT = 3125;
 const BASE = `http://localhost:${PORT}/?debug-character`;
-const server = spawn('npx', ['next', 'start', '-p', String(PORT)], { cwd: repo, stdio: 'ignore' });
+const server = spawn('npx', ['--yes', 'serve@latest', 'out', '-l', String(PORT)], { cwd: repo, stdio: 'ignore' });
 const browser = await puppeteer.launch({ headless: true, args: ['--use-angle=metal', '--enable-gpu'] });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const r3 = (v) => Number(v.toFixed(3));

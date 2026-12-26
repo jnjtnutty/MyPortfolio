@@ -5,7 +5,7 @@
 //   (repo root) npm run build
 //   (character) node scripts/hero-check.mjs
 //
-// Starts `next start` on the production build, drives it in headless Chrome
+// Serves the static export in out/, drives it in headless Chrome
 // with a real mouse, and writes to renders/hero/ (not committed):
 //   swap-still.png / swap-live.png   still image vs the live canvas in bind pose
 //   look-*.png      the pointer at the edges and corners of the window
@@ -30,7 +30,7 @@ await mkdir(out, { recursive: true });
 
 const PORT = 3123;
 const URL = `http://localhost:${PORT}/?debug-character`;
-const server = spawn('npx', ['next', 'start', '-p', String(PORT)], { cwd: repo, stdio: 'ignore' });
+const server = spawn('npx', ['--yes', 'serve@latest', 'out', '-l', String(PORT)], { cwd: repo, stdio: 'ignore' });
 const browser = await puppeteer.launch({ headless: true, args: ['--use-angle=metal', '--enable-gpu'] });
 const results = {};
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

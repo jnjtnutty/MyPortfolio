@@ -12,7 +12,7 @@
 import { Component, useLayoutEffect, useEffect, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import Image from 'next/image';
-import portrait from '../character/public/pattaraporn-still.png';
+import portrait from '../character/public/pattaraporn-still.webp';
 
 import { mountJourney } from './character/journey';
 
