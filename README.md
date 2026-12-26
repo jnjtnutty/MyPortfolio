@@ -17,15 +17,15 @@ npm start
 The home route is in `app/page.js`. Shared Walkies design tokens are in `app/globals.css`. Character assets and their integration contract live in `character/`.
 For a public deployment set `SITE_URL` to its HTTPS origin before building so sharing image URLs point to the deployed site.
 
-## Deploy to Cloudflare Pages
+## Deploy to Cloudflare Workers
 
-`npm run build` exports the site as static files to `out/`, and `npm start` serves that folder locally. Connect the repository to a Cloudflare Pages project with these settings:
+`npm run build` exports the site as static files to `out/`, and `npm start` serves that folder locally. `wrangler.jsonc` tells Cloudflare to serve `out/` as static assets, with no Worker code. The `myportfolio` Worker builds from this repository with these settings, under **Settings > Build**:
 
 | Setting | Value |
 | --- | --- |
 | Production branch | `main` |
 | Build command | `npm run build` |
-| Build output directory | `out` |
-| Environment variable `SITE_URL` | The site's HTTPS origin, such as `https://<project>.pages.dev` |
+| Deploy command | `npx wrangler deploy` |
+| Build variable `SITE_URL` | The site's HTTPS origin, such as `https://myportfolio.<subdomain>.workers.dev` |
 
 Do not use `npx next build` as the build command. It skips the `prebuild` script that copies the character models and work media into `public/`, so they would return 404.

@@ -1,0 +1,12 @@
+{
+  "$schema": "https://unpkg.com/wrangler@4/config-schema.json",
+  "name": "myportfolio",
+  "compatibility_date": "2026-12-25",
+  // Serve the static export as plain files. There is no `main` because the
+  // site has no Worker code. Without this file, `wrangler deploy` detects
+  // Next.js and tries to set up OpenNext, which can't build a static export.
+  "assets": {
+    "directory": "./out",
+    "not_found_handling": "404-page"
+  }
+}
