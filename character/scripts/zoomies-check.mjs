@@ -168,7 +168,7 @@ try {
     pettingDuringZoomies: zoomed.some((s) => s.petting),
   };
 
-  // ---- Click on the dog: zoomies; a mouse move 2.5 s in ends them (acceptance 2) ----
+  // ---- A click on the dog: no zoomies. A mouse move 2.5 s into a run ends it (AC 2) --
   // A small move first ends the petting, so the dog is back to following.
   await page.mouse.move(rest.x + 40, rest.y, { steps: 4 });
   await sleep(2500);
@@ -177,11 +177,16 @@ try {
   await sleep(1300); // it walks to the cursor; aim again at where it is now
   const onDog2 = await dogScreen(page);
   await page.mouse.move(onDog2.x, onDog2.y, { steps: 3 });
-  await takeLog(page);
+  // The founder chose the idle trigger only: a click on the dog must not
+  // start the run (it is a click on the stage, so she waves).
   await page.mouse.click(onDog2.x, onDog2.y);
   await sleep(300);
   const clickState = await page.evaluate(() => ({ zooming: window.__heroExtras.get().dog.zooming, waving: window.__heroCharacter.wave.isRunning() }));
-  await sleep(2200);
+  await sleep(2500);
+  // Start a run through the test hook, then move the mouse 2.5 s into it.
+  await takeLog(page);
+  await page.evaluate(() => window.__heroExtras.get().dog.startZoomies());
+  await sleep(2500);
   const midRun = await page.evaluate(() => { const d = window.__heroExtras.get().dog; return { phase: d.zoom?.phase ?? null, v: Math.hypot(d.vx, d.vz) }; });
   const away = await screen(page, 0.35, 0.3, 0.12);
   await page.mouse.move(away.x, away.y, { steps: 20 });
@@ -192,8 +197,8 @@ try {
   const after = stopAt >= 0 ? clickLog.slice(Math.max(0, stopAt - 3)) : [];
   const sat = after.find((s) => s.seated > 0.95);
   results.clickThenMouseMove = {
-    clickStartedZoomies: clickState.zooming,
-    clickMadeHerWave: clickState.waving,
+    clickOnDogStartedZoomies: clickState.zooming,
+    clickOnDogMadeHerWave: clickState.waving,
     whenMouseMoved: { phase: midRun.phase, speed: r3(midRun.v) },
     modeAfter: clickLog.at(-1).mode,
     // Continuity across the hand-over from the run to following.
@@ -204,14 +209,12 @@ try {
   // Frame rate: dog at rest vs. dog in the zoomies (same page, same machine).
   await sleep(1500);
   results.fps1440 = { dogAtRest: await fps(page) };
-  const onDog3 = await dogScreen(page);
-  await page.mouse.click(onDog3.x, onDog3.y);
+  await page.evaluate(() => window.__heroExtras.get().dog.startZoomies());
   results.fps1440.zoomies = await fps(page, 3000);
   await sleep(4000);
 
   // ---- Travel: scroll during the zoomies ends them (acceptance 3) ------------------
-  const onDog4 = await dogScreen(page);
-  await page.mouse.click(onDog4.x, onDog4.y);
+  await page.evaluate(() => window.__heroExtras.get().dog.startZoomies());
   await sleep(1500);
   const zoomBeforeScroll = await page.evaluate(() => window.__heroExtras.get().dog.zooming);
   await page.evaluate(() => document.querySelector('#info').scrollIntoView({ block: 'center' }));
@@ -241,16 +244,13 @@ try {
   // ==============================================================================
   {
     const rm = await open({ reduced: true });
-    const d = await dogScreen(rm);
-    await rm.mouse.click(d.x, d.y);
-    await sleep(200);
-    const clicked = await rm.evaluate(() => window.__heroExtras.get().dog.zooming);
+    const clicked = await rm.evaluate(() => window.__heroExtras.get().dog.startZoomies());
     await takeLog(rm);
     await sleep(7000);
     const log = await takeLog(rm);
     const xs = log.map((s) => s.x);
     results.reducedMotion = {
-      clickStartedZoomies: clicked,
+      startRefused: !clicked,
       everZoomed: log.some((s) => s.mode === 'zoom'),
       dogMoved: r3(Math.max(...xs) - Math.min(...xs)),
     };
@@ -263,9 +263,8 @@ try {
   {
     const pg = await open({ width: 768, height: 1024 });
     await sleep(3000);
-    const d = await dogScreen(pg);
-    await pg.mouse.click(d.x, d.y);
     await takeLog(pg);
+    await pg.evaluate(() => window.__heroExtras.get().dog.startZoomies());
     let shotTaken = false;
     const e = Date.now() + 8000;
     while (Date.now() < e) {

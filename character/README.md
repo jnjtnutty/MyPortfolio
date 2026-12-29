@@ -215,10 +215,10 @@ petting until the dog is back. No model file changed and there is no new
 clip: the sprint is the dog's `follow` clip played up to 2.5 times as fast,
 and the poses are offsets on its existing bones after the mixer.
 
-- **When:** a click or tap on the dog (it does not make her wave), or 4 s
-  without input in the hero, once per quiet spell. Petting still comes at
-  8 s, but never during the run: she pets the dog 1.5 s after it is back.
-  *Proposed to the founder on SB-27; not yet confirmed.*
+- **When (the founder's choice on SB-27):** after 4 s without input in the
+  hero, once per quiet spell; a click on the dog does not start it. Petting
+  still comes at 8 s, but never during the run: she pets the dog 1.5 s
+  after it is back.
 - **What, in order (about 5 to 8 s):** stands up; **play bow** to the visitor
   (chest down, paws forward, head up, tail going fast); **zoomies**: one loop
   round her at 1.5 m/s (behind her and back in front), leaning into the bend,
@@ -231,12 +231,11 @@ and the poses are offsets on its existing bones after the mixer.
   round her (the loop needs 0.34 m each side of her; at 768 px there is
   0.22 m, at 1440 px only when she stands near the middle), it **shuttles**
   back and forth in front of her three times instead, skidding at each end.
-- **Ends:** a mouse move of more than 24 px (the first 0.8 s after a click
-  do not count). Its speed, depth and facing go to the ordinary following,
+- **Ends:** a mouse move of more than 24 px. Its speed, depth and facing go to the ordinary following,
   which eases them back; a run cut short behind her goes round her, not
   through her. Scrolling (SB-14 travel) ends it too. A 12 s cut-off sends it
   home whatever happens.
-- **Off:** reduced motion (a click on the dog does nothing then), while it
+- **Off:** reduced motion, while it
   trots in on load, while she pets it, during travel and at Info, and when
   the dog has been removed on a slow device.
 - `npm run zoomies-check` (after `npm run build` at the root) drives the

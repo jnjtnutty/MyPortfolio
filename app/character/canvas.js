@@ -42,15 +42,12 @@ const DOG_URL = '/character/dog.glb';
 const EXTRAS = { warmUp: 2, window: 2, minFps: 45 };
 
 // ---- Husky zoomies (SB-27) -------------------------------------------------------
-// Two ways in, both only in the hero and never with reduced motion (the dog
-// refuses then; see DogController.startZoomies):
-//   - a click or tap on the dog (it does not make her wave then);
-//   - `after` seconds without input, once per quiet spell. Petting (8 s)
-//     waits until the dog is back on its spot.
-// A mouse move of more than `tolerance` px ends it (acceptance 2). After a
-// click the first `grace` ms do not count, so the hand settling on the mouse
-// right after the click does not cancel what it just started.
-const ZOOMIES = { after: 4, grace: 800, tolerance: 24 };
+// The founder chose (SB-27): only after `after` seconds without input in
+// the hero, once per quiet spell, and never with reduced motion (the dog
+// refuses then; see DogController.startZoomies). Petting (8 s) waits until
+// the dog is back on its spot. A click on the dog does not start it.
+// A mouse move of more than `tolerance` px ends it (acceptance 2).
+const ZOOMIES = { after: 4, tolerance: 24 };
 
 export default function CharacterCanvas({ journey, active, reducedMotion, onReady }) {
   return (
@@ -115,8 +112,6 @@ function Character({ journey, reducedMotion, onReady }) {
   const lastMove = useRef(performance.now());
   // SB-27: the idle zoomies play once per quiet spell; any input re-arms them.
   const zoomArmed = useRef(true);
-  // A click that landed on the dog must not also make her wave.
-  const dogClickAt = useRef(-Infinity);
   const headCentre = useMemo(() => new THREE.Vector3(), []);
   const { camera, gl, size } = useThree();
   const shadow = useThree((s) => s.scene.getObjectByName('contact-shadow'));
@@ -169,8 +164,7 @@ function Character({ journey, reducedMotion, onReady }) {
       // SB-27: a deliberate mouse move ends the zoomies; the dog goes back
       // to following it.
       const dog = extras.current.dog;
-      if (dog?.zoom && e.pointerType === 'mouse' && last && !last.touch
-        && performance.now() - dog.zoom.startedAt > (dog.zoom.clicked ? ZOOMIES.grace : 0)) {
+      if (dog?.zoom && e.pointerType === 'mouse' && last && !last.touch) {
         dog.zoom.moved += Math.hypot(e.clientX - last.x, e.clientY - last.y);
         if (dog.zoom.moved > ZOOMIES.tolerance) dog.stopZoomies();
       }
@@ -179,20 +173,6 @@ function Character({ journey, reducedMotion, onReady }) {
       lastMove.current = performance.now();
       controller.noteInput();
       zoomArmed.current = true;
-    };
-    // SB-27: a click or tap on the dog starts the zoomies.
-    const ray = new THREE.Raycaster();
-    const ndc = new THREE.Vector2();
-    const down = (e) => {
-      move(e);
-      const dog = extras.current.dog;
-      if (!dog || !dog.group.visible || !controller.chaseEnabled) return;
-      const r = canvas.getBoundingClientRect();
-      ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
-      ray.setFromCamera(ndc, controller.camera);
-      if (!dog.hitTest(ray.ray)) return;
-      dogClickAt.current = performance.now();
-      if (dog.startZoomies()) dog.zoom.clicked = true;
     };
     // Any other input also ends the petting and restarts its 8 s count.
     const input = () => { controller.noteInput(); zoomArmed.current = true; };
@@ -208,7 +188,7 @@ function Character({ journey, reducedMotion, onReady }) {
 
     const opts = { passive: true };
     window.addEventListener('pointermove', move, opts);
-    window.addEventListener('pointerdown', down, opts);
+    window.addEventListener('pointerdown', move, opts);
     window.addEventListener('pointerup', up, opts);
     window.addEventListener('pointercancel', up, opts);
     document.addEventListener('pointerout', out, opts);
@@ -221,7 +201,7 @@ function Character({ journey, reducedMotion, onReady }) {
       window.removeEventListener('wheel', input);
       window.removeEventListener('touchstart', input);
       window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerdown', down);
+      window.removeEventListener('pointerdown', move);
       window.removeEventListener('pointerup', up);
       window.removeEventListener('pointercancel', up);
       document.removeEventListener('pointerout', out);
@@ -231,9 +211,7 @@ function Character({ journey, reducedMotion, onReady }) {
 
   // ---- Wave: from "Say hi" or a click on her -------------------------------------
   useEffect(() => {
-    // The stage's click handler sends this for any click on it, so a click
-    // that just landed on the dog (SB-27) is skipped here.
-    const wave = () => { if (performance.now() - dogClickAt.current > 600) controller.sayHi(); };
+    const wave = () => controller.sayHi();
     window.addEventListener('character:wave', wave);
     return () => window.removeEventListener('character:wave', wave);
   }, [controller]);

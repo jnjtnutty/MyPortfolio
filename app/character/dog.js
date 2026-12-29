@@ -20,7 +20,7 @@
 //   5. Otherwise: goes back to its spot beside her and sits.
 //
 // SB-27 adds the "naughty husky" zoomies, between 2 and 3 above. Asked for
-// by canvas.js (a click on the dog, or 4 s without input in the hero), they
+// by canvas.js (after 4 s without input in the hero), they
 // play as one short routine of three husky behaviours:
 //   a. Play bow: chest down, paws forward, head up at the visitor, tail
 //      going fast. The invitation to play.
@@ -180,7 +180,6 @@ export class DogController {
     this.tmp = {
       a: new THREE.Vector3(), h: new THREE.Vector3(), cursor: new THREE.Vector3(),
       plane: new THREE.Plane(new THREE.Vector3(0, 0, 1), -DOG.z),
-      box: new THREE.Box3(),
     };
   }
 
@@ -211,21 +210,9 @@ export class DogController {
   get zooming() { return this.zoom !== null; }
 
   /**
-   * Does the pointer ray hit the dog? A box round its body and head, so a
-   * click does not have to land exactly on the fur. Called on pointer down
-   * only, never per frame.
-   */
-  hitTest(ray) {
-    const { x, zNow } = this;
-    this.tmp.box.min.set(x - 0.17, 0, zNow - 0.15);
-    this.tmp.box.max.set(x + 0.17, 0.52, zNow + 0.15);
-    return ray.intersectsBox(this.tmp.box);
-  }
-
-  /**
    * Start the routine. Returns false, and does nothing, when it may not
    * play: reduced motion, the trot in from off screen, scroll travel,
-   * petting, or a routine already running (repeat clicks never stack).
+   * petting, or a routine already running (it never stacks).
    */
   startZoomies() {
     if (this.reducedMotion || this.entering || this.zoom) return false;
@@ -234,8 +221,7 @@ export class DogController {
       phase: 'getUp', // getUp -> bow -> loop | shuttle -> stop -> stare -> dash
       t: 0, // time in this phase
       total: 0,
-      startedAt: performance.now(), // canvas.js: grace period after a click
-      moved: 0, // canvas.js: mouse travel (px) since the grace period
+      moved: 0, // canvas.js: mouse travel (px) since it started
       dir: 1, cx: 0, rx: 0, shuttle: false,
       leg: 0, turned: 0, prevTheta: null, runs: 0,
     };
