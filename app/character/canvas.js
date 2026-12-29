@@ -256,12 +256,18 @@ function Character({ journey, reducedMotion, onReady }) {
     const pointerRay = p.active && p.inHero ? controller.tmp.ray.ray : null;
     const now = performance.now();
     const { dog, fish } = extras.current;
-    if (dog) dog.group.visible = !state.onShelf;
     if (fish && state.onShelf) fish.group.visible = false;
+    // SB-27 review (the founder): the dog only in the hero. It fades out as
+    // soon as her scroll travel starts (it is drawn in her canvas, which
+    // moves with her, so it would otherwise ride along to Info) and trots
+    // back in when the visitor is back at the top. While away it is neither
+    // drawn nor updated; her petting count is already off during travel
+    // (chaseEnabled is false).
+    const dogHere = dog ? dog.present(dt, state.progress === 0 && !state.onShelf, camera) : false;
     // SB-27: the idle zoomies, once per quiet spell, before the petting.
-    if (dog && zoomArmed.current && controller.idleFor >= ZOOMIES.after && !controller.petting
-      && controller.chaseEnabled && !state.onShelf && dog.startZoomies()) zoomArmed.current = false;
-    if (dog && !state.onShelf) dog.update(dt, camera, {
+    if (dogHere && zoomArmed.current && controller.idleFor >= ZOOMIES.after && !controller.petting
+      && controller.chaseEnabled && dog.startZoomies()) zoomArmed.current = false;
+    if (dogHere) dog.update(dt, camera, {
       human: controller,
       // The dog follows a mouse only, like her chase, and only in the hero.
       ray: pointerRay && !p.touch && controller.chaseEnabled ? pointerRay : null,

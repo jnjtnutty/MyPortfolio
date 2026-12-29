@@ -195,8 +195,10 @@ existing bones (no new clip). `scripts/copy-media.mjs` now copies
   0.085 m lower, two-bone leg IK keeps both feet on the floor), leans in and
   strokes the top of its head with the near hand, palm turned down. Any
   input ends it at once; she is back up in about 0.5 s.
-- **SB-14 travel:** the dog trots in place beside her while she runs and sits
-  with her at Info. No following, petting or fleeing during travel or `sit`.
+- **SB-14 travel:** since the SB-27 review the dog stays in the hero: it
+  fades out (about 0.3 s) as soon as her scroll travel starts and is not
+  drawn or updated until she is back at the top; see SB-27 below. No
+  following, petting or fleeing during travel or `sit`.
 - **Reduced motion:** the dog sits still beside her and the fish hang still
   at home. No following, drifting or petting.
 - **Slow devices:** after a 2 s warm-up the frame rate is measured in 2 s
@@ -239,6 +241,17 @@ the mixer.
 - **Off:** reduced motion, while it
   trots in on load, while she pets it, during travel and at Info, and when
   the dog has been removed on a slow device.
+- **Only in the hero (the founder's review):** the dog is shown only while
+  her scroll travel has not started (`journey.progress === 0`). The cut-off
+  is the start of her travel, not the hero leaving the screen: the dog is
+  drawn in her canvas, which moves down the page with her, so until the
+  hero left the screen it would ride along toward Info. On the way out it
+  fades out where it is in about 0.3 s (any run ends; instantly with
+  reduced motion); then it is hidden, and neither animated nor counted.
+  Back at the top it reappears just off the right edge and trots in to its
+  spot, as on load (with reduced motion it is simply there, seated). If the
+  visitor comes back while it is still fading, it fades back in where it is.
+  `DogController.present()` in `app/character/dog.js`.
 - `npm run zoomies-check` (after `npm run build` at the root) drives the
   built site through the acceptance criteria into `renders/zoomies/`.
 - **Legs (the founder's review):** the `follow` clip only swung the legs

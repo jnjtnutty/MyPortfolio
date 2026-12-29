@@ -227,30 +227,60 @@ try {
   results.fps1440.zoomies = await fps(page, 3000);
   await sleep(4000);
 
-  // ---- Travel: scroll during the zoomies ends them (acceptance 3) ------------------
-  await page.evaluate(() => window.__heroExtras.get().dog.startZoomies());
-  await sleep(1500);
-  const zoomBeforeScroll = await page.evaluate(() => window.__heroExtras.get().dog.zooming);
-  await page.evaluate(() => document.querySelector('#info').scrollIntoView({ block: 'center' }));
-  await sleep(2500);
-  const atInfo = await page.evaluate(() => { const d = window.__heroExtras.get().dog; return { mode: d.mode, zooming: d.zooming, seated: d.seated }; });
-  // Further down: the hero is off screen and the canvas stops drawing.
-  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
-  await sleep(800);
-  // There she sits on the Work shelf (SB-25), so her canvas still draws;
-  // the dog is hidden and its update skipped, so its clock must not move.
-  const dogClock = () => page.evaluate(() => { const d = window.__heroExtras.get().dog; return { t: d.mixer.time, visible: d.group.visible, mode: d.mode }; });
-  const t0 = await dogClock();
-  await sleep(1500);
-  const t1 = await dogClock();
-  await page.evaluate(() => window.scrollTo(0, 0));
-  await sleep(2500);
-  results.travel = {
-    zoomingBeforeScroll: zoomBeforeScroll,
-    atInfo: { ...atInfo, seated: r3(atInfo.seated) },
-    pageBottom: { dogVisible: t1.visible, dogMode: t1.mode, dogClockAdvanced: r3(t1.t - t0.t) },
-  };
   await recorder.stop();
+
+  // ---- Only in the hero (the founder's review): scroll away hides the dog, ----------
+  // ---- scrolling back brings it back. Recorded on its own as scroll.mp4. ------------
+  // Scrolled with the wheel, in small steps, as a visitor would.
+  const wheel = async (dy, n) => { for (let i = 0; i < n; i++) { await page.mouse.wheel({ deltaY: dy }); await sleep(70); } };
+  const dogState = () => page.evaluate(() => {
+    const d = window.__heroExtras.get().dog;
+    const c = window.__heroCharacter;
+    return { t: c.time, clock: d.mixer.time, visible: d.group.visible, away: d.away, opacity: d.opacity, mode: d.mode,
+      zooming: d.zooming, entering: d.entering, seated: d.seated, x: d.x, petting: c.petting, idleFor: c.idleFor };
+  });
+  const scrollRec = await page.screencast({ path: path.join(out, 'scroll.webm') });
+  await page.mouse.move(rest.x, rest.y, { steps: 5 });
+  await sleep(2500);
+  await page.evaluate(() => window.__heroExtras.get().dog.startZoomies());
+  await sleep(1800);
+  const zoomBeforeScroll = await page.evaluate(() => window.__heroExtras.get().dog.zooming);
+  await takeLog(page);
+  // Down: a few wheel steps, then on to Info.
+  await wheel(100, 4);
+  await sleep(400);
+  const fading = await takeLog(page);
+  await wheel(120, 8);
+  await sleep(1500);
+  await page.screenshot({ path: path.join(out, '9-at-info-no-dog.png') });
+  const info0 = await dogState();
+  await sleep(1500);
+  const info1 = await dogState();
+  // Back up to the top of the hero.
+  await wheel(-120, 14);
+  await page.evaluate(() => window.scrollTo(0, 0));
+  const backAt = (await dogState()).t;
+  await sleep(4000);
+  const back = await takeLog(page);
+  await shot('10-back-in-hero');
+  await scrollRec.stop();
+  const firstFade = fading.find((s) => s.mode === 'travel');
+  const shown = back.filter((s) => s.t >= backAt);
+  const arrived = shown.find((s) => s.seated > 0.95);
+  results.onlyInHero = {
+    zoomingBeforeScroll: zoomBeforeScroll,
+    zoomiesEndedOnScroll: fading.length ? !fading.at(-1).zooming && fading.some((s) => s.mode === 'travel') : null,
+    // Seconds from the first travel frame to fully hidden.
+    hiddenAfter: firstFade ? r3((fading.concat(back).find((s) => s.t > firstFade.t && !s.visible) ?? { t: NaN }).t - firstFade.t) : null,
+    atInfo: { visible: info1.visible, away: info1.away, zooming: info1.zooming, dogClockAdvancedIn1500ms: r3(info1.clock - info0.clock), herPettingCount: r3(info1.idleFor) },
+    backInHero: {
+      // The dog reappears off the right edge and trots in to its spot.
+      firstShownX: shown[0] ? r3(shown[0].x) : null,
+      enteringFromEdge: shown[0]?.entering ?? null,
+      seatedAtSpotAfter: arrived ? r3(arrived.t - backAt) : null,
+      endMode: shown.at(-1)?.mode ?? null,
+    },
+  };
   await page.close();
 
   // ==============================================================================
@@ -335,5 +365,6 @@ try {
 const webm = path.join(out, 'zoomies.webm');
 execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', webm, '-vf', 'fps=30,scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p', '-movflags', '+faststart', path.join(out, 'zoomies.mp4')]);
 // The legs, close up: the floor strip of the picture, at full size.
+execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', path.join(out, 'scroll.webm'), '-vf', 'fps=30,scale=960:-2,format=yuv420p', '-movflags', '+faststart', path.join(out, 'scroll.mp4')]);
 execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', path.join(out, 'legs.webm'), '-vf', 'fps=30,crop=iw*0.5:ih*0.42:iw*0.5:ih*0.5,scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p', '-movflags', '+faststart', path.join(out, 'legs.mp4')]);
 console.log(JSON.stringify(results, null, 2));

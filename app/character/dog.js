@@ -75,6 +75,8 @@ export const DOG = {
   // Turning: most of the way to the side while walking.
   faceWalk: 0.85 * (Math.PI / 2),
   turn: 7,
+  // Fading out when her scroll travel starts (lambda: about 0.3 s).
+  fadeOut: 12,
 };
 
 // ---- Zoomies (SB-27) -------------------------------------------------------------
@@ -209,6 +211,15 @@ export class DogController {
     // round her instead of through her.
     this.recovering = false;
 
+    // Only in the hero (the founder, SB-27 review): when her scroll travel
+    // starts the dog fades out, then is hidden and not updated at all.
+    // Back in the hero it trots in from the edge, as on load. `opacity` is
+    // the fade; `away` is true while fully hidden.
+    this.opacity = 1;
+    this.away = false;
+    this.materials = [];
+    model.traverse((o) => { if (o.isMesh) this.materials.push(o.material); });
+
     this.tmp = {
       a: new THREE.Vector3(), h: new THREE.Vector3(), cursor: new THREE.Vector3(),
       plane: new THREE.Plane(new THREE.Vector3(0, 0, 1), -DOG.z),
@@ -234,6 +245,61 @@ export class DogController {
     // The head bone is the neck pivot (0.195 m); the top of the head is
     // about 0.25 m above it.
     return target.set(target.x, target.y + 0.245, target.z);
+  }
+
+  // ---- Only in the hero (SB-27 review) -------------------------------------------
+
+  /**
+   * Show or hide the dog. Called every frame before update(). Returns true
+   * when the dog should be updated and drawn this frame, false while it is
+   * fully away (no animation, no timers, nothing drawn).
+   *
+   * @param {boolean} inHero her scroll travel has not started (or is back at 0)
+   */
+  present(dt, inHero, camera) {
+    if (!inHero) {
+      // Leaving: the run ends, and it fades out where it is (instantly with
+      // reduced motion: no fade animation).
+      this.stopZoomies();
+      this.opacity = this.reducedMotion ? 0 : damp(this.opacity, 0, DOG.fadeOut, dt);
+      if (this.opacity < 0.02) {
+        this.opacity = 0;
+        this.away = true;
+      }
+    } else if (this.away) {
+      // Back in the hero after it was fully hidden: start over as on load,
+      // just off the right edge, trotting in to its spot beside her. With
+      // reduced motion it is simply there, seated.
+      this.away = false;
+      this.opacity = 1;
+      this.zoom = null;
+      this.recovering = false;
+      this.zNow = DOG.z;
+      this.speed = 0;
+      this.walking = false;
+      this.walkWeight = 0;
+      this.mode = 'home';
+      if (this.reducedMotion) {
+        this.seated = 1;
+      } else {
+        this.x = this.area(camera) + 0.45;
+        this.entering = true;
+        this.seated = 0;
+        this.yaw = -DOG.faceWalk;
+      }
+    } else {
+      // Came back while still fading out: fade back in where it is.
+      this.opacity = this.reducedMotion ? 1 : damp(this.opacity, 1, DOG.fadeOut, dt);
+      if (this.opacity > 0.98) this.opacity = 1;
+    }
+    // The material is only blended while it fades, so the dog draws as
+    // before (opaque, no sorting) the rest of the time.
+    for (const m of this.materials) {
+      m.transparent = this.opacity < 1;
+      m.opacity = this.opacity;
+    }
+    this.group.visible = !this.away;
+    return !this.away;
   }
 
   // ---- Zoomies (SB-27) ------------------------------------------------------------

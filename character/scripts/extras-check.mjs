@@ -46,7 +46,7 @@ const state = (page) => page.evaluate(() => {
     reach: Math.max(c.reach.L, c.reach.R), level,
     dog: dog && {
       x: dog.x, y: dog.group.position.y, z: dog.group.position.z, mode: dog.mode, seated: dog.seated,
-      walking: dog.walking, area: dog.area(cam),
+      walking: dog.walking, area: dog.area(cam), visible: dog.group.visible,
     },
     fish: fish && fish.fish.map((f) => ({ x: f.pos.x, y: f.pos.y, z: f.pos.z, hx: f.home.x, hy: f.home.y, fleeing: f.fleeing })),
   };
@@ -221,7 +221,8 @@ try {
     return Number((frames / ((performance.now() - start) / 1000)).toFixed(1));
   });
 
-  // ---- SB-14 travel: scroll to Info, the dog sits with her -------------------------
+  // ---- SB-14 travel: scroll to Info. Since the SB-27 review the dog stays in -------
+  // ---- the hero: hidden at Info, back (trotting in) at the top. ----------------------
   await page.evaluate(() => document.querySelector('#info').scrollIntoView({ block: 'center' }));
   await sleep(2500);
   const info = await state(page);
@@ -229,8 +230,8 @@ try {
   await page.evaluate(() => window.scrollTo(0, 0));
   await sleep(2500);
   results.travel = {
-    atInfo: { dogMode: info.dog.mode, dogSeated: r3(info.dog.seated), fishLifted: info.fish.every((f) => f.y > 2), petting: info.petting },
-    backInHero: (await state(page)).dog.mode,
+    atInfo: { dogVisible: info.dog.visible, fishLifted: info.fish.every((f) => f.y > 2), petting: info.petting },
+    backInHero: await state(page).then((s) => ({ dogVisible: s.dog.visible, dogMode: s.dog.mode })),
   };
   await recorder.stop();
   await page.close();
