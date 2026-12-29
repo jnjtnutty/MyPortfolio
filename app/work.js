@@ -1,5 +1,6 @@
 "use client";
 import { Component } from "react";
+import RecordAudio from "./record-audio";
 import projects from "../projects.json";
 import "./work.css";
 
@@ -38,8 +39,9 @@ export default class Work extends Component {
     sleeves: [...RECORDS, ...photos],
     open: null,
     last: 0,
-    playing: true,
+    playing: false,
   };
+  audio = new RecordAudio();
   r = {};
   ref(k) {
     this.refs_ = this.refs_ || {};
@@ -60,11 +62,6 @@ export default class Work extends Component {
         sleeves: [first, ...shuffle([...rest, ...photos])],
         last: first.i,
       });
-    this.mq = matchMedia("(prefers-reduced-motion: reduce)");
-    this.onMq = () => this.setState({ playing: !this.mq.matches });
-    this.mq.addEventListener("change", this.onMq);
-    if (this.mq.matches) this.setState({ playing: false });
-
     // Let the App Router install its native history integration after hydration.
     this.initialRoute = setTimeout(() => {
       const initial = this.recordFromUrl();
@@ -88,7 +85,7 @@ export default class Work extends Component {
     this.r.stage
       ?.getAnimations({ subtree: true })
       .forEach((animation) => animation.cancel());
-    this.mq.removeEventListener("change", this.onMq);
+    this.audio.dispose();
     clearTimeout(this.initialRoute);
     removeEventListener("popstate", this.syncRecord);
     removeEventListener("resize", this.onSize);
@@ -203,9 +200,14 @@ export default class Work extends Component {
     if (record && record.i !== this.state.open) this.open(record.i);
     if (!record && this.state.open !== null) this.shut();
   };
-  open(i) {
+  play(i) {
+    this.audio.play(RECORDS[i].id, () => this.setState({ playing: false, failed: true }));
+  }
+  open(i, playing = false) {
+    this.audio.close();
+    if (playing) this.play(i);
     this.src = this.r.shelf.querySelector(`[data-project="${i}"]`);
-    this.setState({ open: i, last: i, playing: !this.calm() }, () => {
+    this.setState({ open: i, last: i, playing, failed: false }, () => {
       this.r.stage.showModal();
       this.lens();
       this.r.close.focus({ preventScroll: true });
@@ -250,6 +252,8 @@ export default class Work extends Component {
   }
   shut() {
     if (this.busy) return;
+    this.audio.close();
+    this.setState({ playing: false });
     const done = () => {
       this.busy = false;
       this.r.stage.close();
@@ -306,8 +310,9 @@ export default class Work extends Component {
       (record) => record.i === this.state.open,
     );
     const i = projects[(current + n + projects.length) % projects.length].i;
+    if (this.state.playing) this.play(i);
     this.writeRecord(RECORDS[i], "replaceState");
-    this.setState({ open: i, last: i }, () => {
+    this.setState({ open: i, last: i, failed: false }, () => {
       if (this.calm()) return;
       const E = "cubic-bezier(.2,.85,.2,1)";
       this.r.pair.animate(
@@ -332,7 +337,7 @@ export default class Work extends Component {
         vis: open === r.i ? "hidden" : "visible",
         pick: () => {
           this.writeRecord(r, "pushState");
-          this.open(r.i);
+          this.open(r.i, true);
         },
       })),
       cur,
@@ -342,7 +347,12 @@ export default class Work extends Component {
       spinClass: "spin",
       playState: playing ? "running" : "paused",
       playLabel: playing ? "Pause" : "Play",
-      toggle: () => this.setState({ playing: !playing }),
+      toggle: () => {
+        if (this.busy) return;
+        if (playing) this.audio.pause();
+        else this.play(open);
+        this.setState({ playing: !playing, failed: false });
+      },
       close: () => this.requestClose(),
       prev: () => this.step(-1),
       next: () => this.step(1),
@@ -716,11 +726,13 @@ export default class Work extends Component {
                     <button
                       className="btn"
                       type="button"
+                      aria-label={playLabel + " " + cur.title + " music"}
                       onClick={toggle}
                       style={{ width: "92px" }}
                     >
                       {playLabel}
                     </button>
+                    {this.state.failed && <span role="status">Music unavailable. Press Play to retry.</span>}
                   </div>
                 </div>
               </div>
