@@ -53,6 +53,14 @@ const RECORDER = () => {
         x: dog.x, y: dog.group.position.y, z: dog.group.position.z, yaw: dog.group.rotation.y,
         mode: dog.mode, phase: dog.zoom?.phase ?? null, seated: dog.seated, area: dog.area(c.camera),
         v: dog.zoom ? Math.hypot(dog.vx, dog.vz) : Math.abs(dog.speed),
+        // Left foot, forward of the dog's centre along the way it faces (m):
+        // how far the legs really swing (founder's review: "legs not moving").
+        foot: (() => {
+          const f = dog.bones.footL.getWorldPosition(dog.tmp.h);
+          return (f.x - dog.group.position.x) * Math.sin(dog.yaw) + (f.z - dog.group.position.z) * Math.cos(dog.yaw);
+        })(),
+        footY: dog.bones.footL.getWorldPosition(dog.tmp.h).y,
+        gait: dog.walkWeight,
       });
     }
     requestAnimationFrame(tick);
@@ -112,6 +120,12 @@ function summarise(log) {
     topSpeed: r3(Math.max(...log.map((s) => s.v))),
     maxStepPerFrame: r3(maxStep),
     maxYawStepPerFrame: r3(maxYawStep),
+    // Fore-aft swing of the left foot while moving faster than 0.3 m/s.
+    footSwing: (() => {
+      const m = log.filter((s) => s.v > 0.3).map((s) => s.foot);
+      return m.length ? r3(Math.max(...m) - Math.min(...m)) : null;
+    })(),
+    lowestFoot: r3(Math.min(...log.map((s) => s.footY))),
   };
 }
 
@@ -240,6 +254,37 @@ try {
   await page.close();
 
   // ==============================================================================
+  // Legs close up (the founder's review): walking after the cursor, then a run
+  // ==============================================================================
+  {
+    const pg = await open({ width: 1440, height: 900 });
+    await sleep(3000);
+    const rec = await pg.screencast({ path: path.join(out, 'legs.webm') });
+    // Walk: the cursor goes slowly from one side of her to the other.
+    const a = await screen(pg, -0.35, 0.3, 0.12);
+    const b = await screen(pg, 0.35, 0.3, 0.12);
+    await pg.mouse.move(a.x, a.y, { steps: 40 });
+    await sleep(2500);
+    await takeLog(pg);
+    await pg.mouse.move(b.x, b.y, { steps: 120 });
+    await sleep(2000);
+    const walk = (await takeLog(pg)).filter((s) => s.mode === 'follow');
+    // Run: zoomies through the test hook.
+    await pg.evaluate(() => window.__heroExtras.get().dog.startZoomies());
+    await sleep(9000);
+    const run = (await takeLog(pg)).filter((s) => s.mode === 'zoom');
+    await rec.stop();
+    const sw = (l) => { const m = l.filter((s) => s.v > 0.3).map((s) => s.foot); return m.length ? r3(Math.max(...m) - Math.min(...m)) : null; };
+    results.legs = {
+      walkFootSwing: sw(walk), walkTopSpeed: r3(Math.max(...walk.map((s) => s.v))),
+      runFootSwing: sw(run), runTopSpeed: r3(Math.max(...run.map((s) => s.v))),
+      lowestFoot: r3(Math.min(...walk.concat(run).map((s) => s.footY))),
+    };
+    // Still frames of the run, close up, for the review.
+    await pg.close();
+  }
+
+  // ==============================================================================
   // Reduced motion: no zoomies, neither from a click nor from idling
   // ==============================================================================
   {
@@ -289,4 +334,6 @@ try {
 // The clip in a format an issue comment can show.
 const webm = path.join(out, 'zoomies.webm');
 execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', webm, '-vf', 'fps=30,scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p', '-movflags', '+faststart', path.join(out, 'zoomies.mp4')]);
+// The legs, close up: the floor strip of the picture, at full size.
+execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', path.join(out, 'legs.webm'), '-vf', 'fps=30,crop=iw*0.5:ih*0.42:iw*0.5:ih*0.5,scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p', '-movflags', '+faststart', path.join(out, 'legs.mp4')]);
 console.log(JSON.stringify(results, null, 2));

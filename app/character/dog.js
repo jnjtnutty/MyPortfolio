@@ -107,6 +107,37 @@ export const ZOOM = {
   maxTime: 12, // a safety cut-off: never longer than this, whatever happens
 };
 
+// ---- Gait (SB-27 review) -------------------------------------------------------
+// The founder: "the dog runs around but his legs don't move". The `follow`
+// clip swings the legs only ±0.45 rad at a fixed 0.6 s, and the legs are
+// short (hip 0.065 m, foot 0.02 m), so the feet moved about ±2 cm while the
+// dog covered up to 1.5 m/s: it read as sliding. The legs are now driven in
+// code instead, with a stride rate that follows the ground speed, so the
+// feet keep up with the floor: a quick toddler walk when slow, a big frantic
+// run in the zoomies, and back to standing (or the `sit` clip) when it stops.
+// `follow` is no longer played (it would add its own small swing on top).
+export const GAIT = {
+  leg: 0.045, // hip to foot (m), straight down
+  footFwd: 0.01, // ...and the foot joint is this far in front of the hip
+  // Ground covered per full cycle (two steps). With legs this short, a
+  // stride that really matched the floor would need over 8 steps a second at
+  // the sprint; the rate is capped and the swing made bigger instead.
+  stride: 0.17,
+  minHz: 1.6, // cycles a second: never slower than this while stepping
+  maxHz: 4.2, // ...nor faster (faster flickers at 60 fps)
+  walkAmp: 0.8, // leg swing (radians each way) when walking
+  runAmp: 1.15, // ...and at the zoomie sprint
+  toeLift: 0.8, // the swinging foot's toes come up (radians)
+  // The hips roll up on the side of the swinging leg, lifting that foot off
+  // the floor (there are no knees to bend). hipHalf is the leg's distance
+  // from the body's centre line.
+  lift: 0.22,
+  hipHalf: 0.045,
+  armAmp: 1.1, // arms swing opposite the legs, this much of the leg swing
+  bounce: 0.008, // body rises this much (m) as the legs pass under it, at speed
+  lambda: 10, // how quickly the steps start and stop
+};
+
 /** Angle in (-pi, pi]. */
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
@@ -156,7 +187,8 @@ export class DogController {
     this.zNow = DOG.z;
     this.speed = 0;
     this.walking = false;
-    this.walkWeight = 0;
+    this.walkWeight = 0; // 0 standing .. 1 stepping (the code gait below)
+    this.gaitPhase = 0; // radians; one full turn is two steps
     this.seated = reducedMotion ? 1 : 0; // 0 standing .. 1 seated
     this.yaw = -0.35; // turned a little toward her
     this.look = { yaw: 0, pitch: 0 };
@@ -522,11 +554,13 @@ export class DogController {
 
     // ---- Facing -----------------------------------------------------------------
     const groundSpeed = zooming ? Math.hypot(this.vx, this.vz) : Math.abs(this.speed);
-    const speedShare = Math.min(1, groundSpeed / DOG.speed);
     const travelMoving = this.mode === 'travel' && travel.moving;
     const stepping = travelMoving || this.walking || (zooming && groundSpeed > 0.05);
-    this.walkWeight = damp(this.walkWeight, stepping ? Math.max(0.4, speedShare) : 0, 10, dt);
+    this.walkWeight = damp(this.walkWeight, stepping && this.seated === 0 ? 1 : 0, GAIT.lambda, dt);
     if (this.reducedMotion) this.walkWeight = 0;
+    // The speed the legs show. In SB-14 travel the dog stays put and the
+    // page moves the picture, so its pace comes from the scroll speed.
+    const gaitSpeed = travelMoving ? DOG.speed * clamp(Math.abs(travel.velocity) / 900, 0.6, 1.4) : groundSpeed;
     const yawBefore = this.yaw;
     if (zooming) {
       // Zoomies: it faces the way it runs, all the way round, so it turns
@@ -545,14 +579,13 @@ export class DogController {
     this.yawRate = damp(this.yawRate, dt > 0 ? wrap(this.yaw - yawBefore) / dt : 0, 8, dt);
 
     // ---- Clips ------------------------------------------------------------------
-    // `sit` and `follow` both own the hips and legs, so only one plays at a
-    // time; `idle` (chest, head, tail) always runs on top, faster while she
-    // pets it (a happy tail) and much faster in the zoomies.
+    // `sit` owns the hips and legs while it sits; the steps are the code gait
+    // below (`follow` stays at weight 0, see GAIT). `idle` (chest, head,
+    // tail) always runs on top, faster while she pets it (a happy tail) and
+    // much faster in the zoomies.
     this.sit.time = this.seated * this.sit.getClip().duration;
     this.sit.setEffectiveWeight(this.seated > 0 ? 1 : 0);
-    this.walk.setEffectiveWeight(this.seated > 0 ? 0 : this.walkWeight);
-    // The sprint is the waddle played up to 2.5 times as fast.
-    this.walk.timeScale = travelMoving ? clamp(Math.abs(travel.velocity) / 900, 0.6, 1.4) : Math.max(0.6, groundSpeed / DOG.speed);
+    this.walk.setEffectiveWeight(0);
     this.idle.setEffectiveWeight(this.reducedMotion ? 0 : 1);
     this.idle.timeScale = zooming ? 3 : this.mode === 'pet' && this.seated > 0.9 ? 2 : 1;
     for (const b of this.boneList) {
@@ -563,6 +596,47 @@ export class DogController {
     for (const b of this.boneList) {
       b.userData.mixP.copy(b.position);
       b.userData.mixQ.copy(b.quaternion);
+    }
+
+    // ---- Gait: legs, arms and body while it moves --------------------------------
+    // Phase advances with the ground covered (speed / stride), inside
+    // minHz..maxHz, so the steps speed up and slow down with the dog. The
+    // swing grows from a walk to a run. Every offset is scaled by
+    // `walkWeight`, so the steps fade out to the standing pose when it stops.
+    const w = this.walkWeight;
+    if (w > 0.001) {
+      const hz = clamp(gaitSpeed / GAIT.stride, GAIT.minHz, GAIT.maxHz);
+      this.gaitPhase = (this.gaitPhase + 2 * Math.PI * hz * dt) % (2 * Math.PI);
+      const runShare = clamp((gaitSpeed - DOG.speed) / (ZOOM.sprint - DOG.speed), 0, 1);
+      const amp = (GAIT.walkAmp + (GAIT.runAmp - GAIT.walkAmp) * runShare) * w;
+      const s = Math.sin(this.gaitPhase);
+      const c = Math.cos(this.gaitPhase);
+      const theta = amp * s; // left leg; the right is opposite
+      const b = this.bones;
+      // Negative X swings a leg forward (as in `sit`). The leg on its way
+      // forward is the swinging one: its toes come up.
+      b.legL.rotateX(theta);
+      b.legR.rotateX(-theta);
+      b.footL.rotateX(-GAIT.toeLift * w * Math.max(0, -c));
+      b.footR.rotateX(-GAIT.toeLift * w * Math.max(0, c));
+      b.armL.rotateX(-GAIT.armAmp * theta);
+      b.armR.rotateX(GAIT.armAmp * theta);
+      // Both legs are angled by |theta|, so the hips come down by the leg's
+      // lost height and the feet stay on the floor; at speed the body
+      // bounces up as the legs pass under it.
+      // The roll lifts the swinging leg's side (the left while cos < 0;
+      // rotateZ by a positive angle raises +x, its left) and would push the
+      // standing foot into the floor, so the hips rise by that much too.
+      const roll = -GAIT.lift * w * c;
+      // The foot joint sits a little in front of the hip, so the leg swung
+      // back reaches lower than the other (footFwd * sin theta): the hips
+      // rise by that much, keeping its foot on the floor and not in it.
+      b.hips.position.y += -GAIT.leg * (1 - Math.cos(theta)) + GAIT.footFwd * Math.abs(Math.sin(theta))
+        + GAIT.hipHalf * Math.abs(Math.sin(roll))
+        + GAIT.bounce * runShare * w * Math.abs(c);
+      b.hips.rotateZ(roll);
+      // The chest leans back over the standing foot, a toddler waddle.
+      b.chest.rotateZ(-0.6 * roll);
     }
 
     // ---- Zoomie poses (SB-27) --------------------------------------------------
@@ -584,6 +658,9 @@ export class DogController {
       // Skid: lean back with the legs pushed out in front, braking.
       b.hips.rotateX(0.7 * bow - 0.35 * skid);
       b.hips.rotateZ(lean);
+      // Rolling into the bend lowers the inner foot: the hips rise by that
+      // much, so it stays on the floor (as for the gait's roll above).
+      b.hips.position.y += GAIT.hipHalf * Math.abs(Math.sin(lean));
       b.legL.rotateX(-0.7 * bow - 0.3 * skid);
       b.legR.rotateX(-0.7 * bow - 0.3 * skid);
       // Sprint: chest forward into the run, arms swept back a little.

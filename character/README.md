@@ -88,7 +88,7 @@ while the visitor scrolls)
 | Clip | Length | Loop | Notes |
 | --- | --- | --- | --- |
 | `sit` | 0.8 s | once, clamp | Drops onto its bottom, legs forward. For the hero. |
-| `follow` | 0.6 s | repeat | Waddle in place; the page moves the dog along its path. Cross-fade from `sit` when scrolling starts. |
+| `follow` | 0.6 s | repeat | Waddle in place. Not played on the site since SB-27: the steps there are driven in code (`GAIT` in `app/character/dog.js`). Kept in the file for other uses. |
 | `idle` | 3.0 s | repeat | Breathing, head tilt, tail wag. Only chest, head and tail, so play it together with `sit` or `follow`. |
 
 **Size and orientation:** 1.20 m tall including the cap, in metres, feet at
@@ -212,8 +212,9 @@ Code only, in the repository root: `app/character/dog.js` (`ZOOM`,
 `startZoomies`, `stepZoomies`), the triggers in `app/character/canvas.js`
 (`ZOOMIES`), and one line in `app/character/controller.js` that holds the
 petting until the dog is back. No model file changed and there is no new
-clip: the sprint is the dog's `follow` clip played up to 2.5 times as fast,
-and the poses are offsets on its existing bones after the mixer.
+clip: the steps are a gait driven in code on the leg, foot and arm bones
+(see "Legs" below), and the poses are offsets on its existing bones after
+the mixer.
 
 - **When (the founder's choice on SB-27):** after 4 s without input in the
   hero, once per quiet spell; a click on the dog does not start it. Petting
@@ -240,6 +241,20 @@ and the poses are offsets on its existing bones after the mixer.
   the dog has been removed on a slow device.
 - `npm run zoomies-check` (after `npm run build` at the root) drives the
   built site through the acceptance criteria into `renders/zoomies/`.
+- **Legs (the founder's review):** the `follow` clip only swung the legs
+  ±0.45 rad at a fixed rate, which barely shows on legs this short, so the
+  dog looked like it slid. It is no longer played. Instead `GAIT` in
+  `app/character/dog.js` swings the legs (±0.8 rad walking, up to ±1.15
+  rad sprinting), rolls the hips up on the swinging leg's side and tips
+  its toes up (there are no knees), swings the arms opposite, keeps the
+  standing foot on the floor (within 3 mm, measured), and adds a waddle
+  and, at speed, a bounce. The foot moves 6.4 cm fore and aft walking and
+  8 cm sprinting, against 3.9 cm with the old clip (worked out from its
+  ±0.45 rad, not measured). The step rate follows the ground speed (0.17 m per
+  two steps, 1.6 to 4.2 cycles a second), in the zoomies, when following
+  the cursor, walking home and during SB-14 travel. It fades back to the
+  standing pose (or the `sit` clip) when the dog stops. Off with reduced
+  motion.
 
 ## Known limits
 
@@ -268,9 +283,11 @@ and the poses are offsets on its existing bones after the mixer.
   but the two read as one group. While petting, her free hand just hangs.
   The petting hand is a rigid built hand, so it lies on the fur rather than
   sinking into it.
-- SB-27: the sprint is the waddle played fast, not a real run cycle, so
-  it reads as frantic little legs rather than a gallop; the legs never leave
-  the floor. On the front pass of the loop the dog runs across in front of
+- SB-27: the legs are 4.5 cm long, so a stride that truly matched the floor
+  at the 1.5 m/s sprint would need over 8 steps a second. The step rate is
+  capped at 4.2 cycles a second and the swing made bigger instead, so at
+  full sprint the feet still slide a little. There are no knees: the
+  swinging foot only tips its toes up. On the front pass of the loop the dog runs across in front of
   her trouser legs. Behind her it is hidden by her body for a moment.
 - Not tested on a real phone. Frame rate (60 fps) was measured only in
   headless Chrome on an Apple M3 Pro at 1280 x 800.
