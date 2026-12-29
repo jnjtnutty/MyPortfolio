@@ -88,7 +88,7 @@ while the visitor scrolls)
 | Clip | Length | Loop | Notes |
 | --- | --- | --- | --- |
 | `sit` | 0.8 s | once, clamp | Drops onto its bottom, legs forward. For the hero. |
-| `follow` | 0.6 s | repeat | Waddle in place; the page moves the dog along its path. Cross-fade from `sit` when scrolling starts. |
+| `follow` | 0.6 s | repeat | Waddle in place. Not played on the site since SB-27: the steps there are driven in code (`GAIT` in `app/character/dog.js`). Kept in the file for other uses. |
 | `idle` | 3.0 s | repeat | Breathing, head tilt, tail wag. Only chest, head and tail, so play it together with `sit` or `follow`. |
 
 **Size and orientation:** 1.20 m tall including the cap, in metres, feet at
@@ -195,8 +195,10 @@ existing bones (no new clip). `scripts/copy-media.mjs` now copies
   0.085 m lower, two-bone leg IK keeps both feet on the floor), leans in and
   strokes the top of its head with the near hand, palm turned down. Any
   input ends it at once; she is back up in about 0.5 s.
-- **SB-14 travel:** the dog trots in place beside her while she runs and sits
-  with her at Info. No following, petting or fleeing during travel or `sit`.
+- **SB-14 travel:** since the SB-27 review the dog stays in the hero: it
+  fades out (about 0.3 s) as soon as her scroll travel starts and is not
+  drawn or updated until she is back at the top; see SB-27 below. No
+  following, petting or fleeing during travel or `sit`.
 - **Reduced motion:** the dog sits still beside her and the fish hang still
   at home. No following, drifting or petting.
 - **Slow devices:** after a 2 s warm-up the frame rate is measured in 2 s
@@ -205,6 +207,67 @@ existing bones (no new clip). `scripts/copy-media.mjs` now copies
   `?extras=0|1|2` fixes the level for testing.
 - `npm run extras-check` (after `npm run build` at the root) drives the built
   site through each acceptance criterion, with a clip, into `renders/extras/`.
+
+## Naughty husky zoomies (SB-27)
+
+Code only, in the repository root: `app/character/dog.js` (`ZOOM`,
+`startZoomies`, `stepZoomies`), the triggers in `app/character/canvas.js`
+(`ZOOMIES`), and one line in `app/character/controller.js` that holds the
+petting until the dog is back. No model file changed and there is no new
+clip: the steps are a gait driven in code on the leg, foot and arm bones
+(see "Legs" below), and the poses are offsets on its existing bones after
+the mixer.
+
+- **When (the founder's choice on SB-27):** after 4 s without input in the
+  hero, once per quiet spell; a click on the dog does not start it. Petting
+  still comes at 8 s, but never during the run: she pets the dog 1.5 s
+  after it is back.
+- **What, in order (about 5 to 8 s):** stands up; **play bow** to the visitor
+  (chest down, paws forward, head up, tail going fast); **zoomies**: one loop
+  round her at 1.5 m/s (behind her and back in front), leaning into the bend,
+  then a skid, a turn and three quarters of a loop the other way; **sudden
+  stop** with a skid, a head tilt at the cursor, and a **dash** back to its
+  spot, where it sits.
+- **Where:** the hero only, on the visible floor (the same half-width as the
+  following, minus the dog's size), from 0.34 m behind her to 0.24 m in front,
+  and never closer than 0.27 m to her centre. If there is no room for a loop
+  round her (the loop needs 0.34 m each side of her; at 768 px there is
+  0.22 m, at 1440 px only when she stands near the middle), it **shuttles**
+  back and forth in front of her three times instead, skidding at each end.
+- **Ends:** a mouse move of more than 24 px. Its speed, depth and facing go to the ordinary following,
+  which eases them back; a run cut short behind her goes round her, not
+  through her. Scrolling (SB-14 travel) ends it too. A 12 s cut-off sends it
+  home whatever happens.
+- **Off:** reduced motion, while it
+  trots in on load, while she pets it, during travel and at Info, and when
+  the dog has been removed on a slow device.
+- **Only in the hero (the founder's review):** the dog is shown only while
+  her scroll travel has not started (`journey.progress === 0`). The cut-off
+  is the start of her travel, not the hero leaving the screen: the dog is
+  drawn in her canvas, which moves down the page with her, so until the
+  hero left the screen it would ride along toward Info. On the way out it
+  fades out where it is in about 0.3 s (any run ends; instantly with
+  reduced motion); then it is hidden, and neither animated nor counted.
+  Back at the top it reappears just off the right edge and trots in to its
+  spot, as on load (with reduced motion it is simply there, seated). If the
+  visitor comes back while it is still fading, it fades back in where it is.
+  `DogController.present()` in `app/character/dog.js`.
+- `npm run zoomies-check` (after `npm run build` at the root) drives the
+  built site through the acceptance criteria into `renders/zoomies/`.
+- **Legs (the founder's review):** the `follow` clip only swung the legs
+  ±0.45 rad at a fixed rate, which barely shows on legs this short, so the
+  dog looked like it slid. It is no longer played. Instead `GAIT` in
+  `app/character/dog.js` swings the legs (±0.8 rad walking, up to ±1.15
+  rad sprinting), rolls the hips up on the swinging leg's side and tips
+  its toes up (there are no knees), swings the arms opposite, keeps the
+  standing foot on the floor (within 3 mm, measured), and adds a waddle
+  and, at speed, a bounce. The foot moves 6.4 cm fore and aft walking and
+  8 cm sprinting, against 3.9 cm with the old clip (worked out from its
+  ±0.45 rad, not measured). The step rate follows the ground speed (0.17 m per
+  two steps, 1.6 to 4.2 cycles a second), in the zoomies, when following
+  the cursor, walking home and during SB-14 travel. It fades back to the
+  standing pose (or the `sit` clip) when the dog stops. Off with reduced
+  motion.
 
 ## Known limits
 
@@ -233,6 +296,12 @@ existing bones (no new clip). `scripts/copy-media.mjs` now copies
   but the two read as one group. While petting, her free hand just hangs.
   The petting hand is a rigid built hand, so it lies on the fur rather than
   sinking into it.
+- SB-27: the legs are 4.5 cm long, so a stride that truly matched the floor
+  at the 1.5 m/s sprint would need over 8 steps a second. The step rate is
+  capped at 4.2 cycles a second and the swing made bigger instead, so at
+  full sprint the feet still slide a little. There are no knees: the
+  swinging foot only tips its toes up. On the front pass of the loop the dog runs across in front of
+  her trouser legs. Behind her it is hidden by her body for a moment.
 - Not tested on a real phone. Frame rate (60 fps) was measured only in
   headless Chrome on an Apple M3 Pro at 1280 x 800.
 

@@ -41,6 +41,14 @@ const DOG_URL = '/character/dog.glb';
 // the two. `?extras=0|1|2` in the URL fixes the level (for testing).
 const EXTRAS = { warmUp: 2, window: 2, minFps: 45 };
 
+// ---- Husky zoomies (SB-27) -------------------------------------------------------
+// The founder chose (SB-27): only after `after` seconds without input in
+// the hero, once per quiet spell, and never with reduced motion (the dog
+// refuses then; see DogController.startZoomies). Petting (8 s) waits until
+// the dog is back on its spot. A click on the dog does not start it.
+// A mouse move of more than `tolerance` px ends it (acceptance 2).
+const ZOOMIES = { after: 4, tolerance: 24 };
+
 export default function CharacterCanvas({ journey, active, reducedMotion, onReady }) {
   return (
     <Canvas
@@ -102,6 +110,8 @@ function Character({ journey, reducedMotion, onReady }) {
   const extras = useRef({ dog: null, fish: null });
   const fpsMeter = useRef({ t: 0, frames: 0, warm: 0 });
   const lastMove = useRef(performance.now());
+  // SB-27: the idle zoomies play once per quiet spell; any input re-arms them.
+  const zoomArmed = useRef(true);
   const headCentre = useMemo(() => new THREE.Vector3(), []);
   const { camera, gl, size } = useThree();
   const shadow = useThree((s) => s.scene.getObjectByName('contact-shadow'));
@@ -151,19 +161,27 @@ function Character({ journey, reducedMotion, onReady }) {
       );
     };
     const move = (e) => {
+      // SB-27: a deliberate mouse move ends the zoomies; the dog goes back
+      // to following it.
+      const dog = extras.current.dog;
+      if (dog?.zoom && e.pointerType === 'mouse' && last && !last.touch) {
+        dog.zoom.moved += Math.hypot(e.clientX - last.x, e.clientY - last.y);
+        if (dog.zoom.moved > ZOOMIES.tolerance) dog.stopZoomies();
+      }
       last = { x: e.clientX, y: e.clientY, touch: e.pointerType === 'touch' };
       project();
       lastMove.current = performance.now();
       controller.noteInput();
+      zoomArmed.current = true;
     };
     // Any other input also ends the petting and restarts its 8 s count.
-    const input = () => controller.noteInput();
+    const input = () => { controller.noteInput(); zoomArmed.current = true; };
     // A finger only "points" while it is down.
     const up = (e) => { if (e.pointerType === 'touch') controller.pointerLeft(); };
     // The mouse left the window (relatedTarget is null when it leaves the page).
     const out = (e) => { if (!e.relatedTarget && e.pointerType !== 'touch') controller.pointerLeft(); };
     // Scrolling moves the hero under a still mouse.
-    const scroll = () => { controller.noteInput(); if (controller.pointer.active) project(); };
+    const scroll = () => { controller.noteInput(); zoomArmed.current = true; if (controller.pointer.active) project(); };
 
     // Phones and tablets start in the look-around loop until a finger lands.
     controller.pointer.touch = window.matchMedia('(hover: none)').matches;
@@ -238,9 +256,18 @@ function Character({ journey, reducedMotion, onReady }) {
     const pointerRay = p.active && p.inHero ? controller.tmp.ray.ray : null;
     const now = performance.now();
     const { dog, fish } = extras.current;
-    if (dog) dog.group.visible = !state.onShelf;
     if (fish && state.onShelf) fish.group.visible = false;
-    if (dog && !state.onShelf) dog.update(dt, camera, {
+    // SB-27 review (the founder): the dog only in the hero. It fades out as
+    // soon as her scroll travel starts (it is drawn in her canvas, which
+    // moves with her, so it would otherwise ride along to Info) and trots
+    // back in when the visitor is back at the top. While away it is neither
+    // drawn nor updated; her petting count is already off during travel
+    // (chaseEnabled is false).
+    const dogHere = dog ? dog.present(dt, state.progress === 0 && !state.onShelf, camera) : false;
+    // SB-27: the idle zoomies, once per quiet spell, before the petting.
+    if (dogHere && zoomArmed.current && controller.idleFor >= ZOOMIES.after && !controller.petting
+      && controller.chaseEnabled && dog.startZoomies()) zoomArmed.current = false;
+    if (dogHere) dog.update(dt, camera, {
       human: controller,
       // The dog follows a mouse only, like her chase, and only in the hero.
       ray: pointerRay && !p.touch && controller.chaseEnabled ? pointerRay : null,
