@@ -347,9 +347,12 @@ html:has(#work dialog[open]) {
 #work .record-story {
   margin-top: 1.25rem;
   padding: clamp(1.25rem, 4vw, 3rem);
-  background: #f6efe4;
+  background: #dcebf7;
+  border: 1px solid rgba(28, 43, 74, .10);
+  box-shadow: 0 -12px 40px rgba(28, 43, 74, .12);
   color: #1c2b4a;
-  border-radius: 1.5rem;
+  --story-radius: 1.5rem;
+  border-radius: var(--story-radius);
   line-height: 1.55;
 }
 #work .record-story h3 {
@@ -362,13 +365,28 @@ html:has(#work dialog[open]) {
   margin-block: .5rem;
   max-width: 70ch;
 }
-#work .record-story video {
+#work .record-story li::marker {
+  color: #5fb3f0;
+}
+#work .record-story :is(img, video) {
+  padding: 8px;
+  border: 1px solid rgba(28, 43, 74, .08);
+  border-radius: calc(var(--story-radius) - 8px);
+  background: #fff;
   display: block;
   width: 100%;
   max-height: 65vh;
   margin: 1rem 0;
 }
 #work .record-story a {
-  color: inherit;
-  text-decoration: underline;
+  display: inline-block;
+  padding: .65rem 1.25rem;
+  border-radius: 999px;
+  background: #1c2b4a;
+  color: #f6efe3;
+  text-decoration: none;
+}
+#work .record-story a:focus-visible {
+  outline: 3px solid #1c2b4a;
+  outline-offset: 3px;
 }
