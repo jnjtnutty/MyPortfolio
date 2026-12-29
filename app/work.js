@@ -4,11 +4,14 @@ import projects from "../projects.json";
 import "./work.css";
 
 const RECORDS = projects
-  .filter((p) => p.title && p.link && p.media?.cardPoster)
+  .filter((p) => p.title && p.media?.cardPoster)
   .map((p, i) => {
     const color = p.color || "#B5D4E9";
     return {
       i,
+      id: p.id,
+      detail: p.detail,
+      media: p.media,
       title: p.title,
       meta: p.place,
       img: p.media.sleeve || "/work/" + p.media.cardPoster,
@@ -62,6 +65,22 @@ export default class Work extends Component {
     this.mq.addEventListener("change", this.onMq);
     if (this.mq.matches) this.setState({ playing: false });
 
+    // Let the App Router install its native history integration after hydration.
+    this.initialRoute = setTimeout(() => {
+      const initial = this.recordFromUrl();
+      if (initial && !history.state?.recordPlayer) {
+        const shelf = new URL(location.href);
+        shelf.searchParams.delete("project");
+        shelf.hash = "work";
+        history.replaceState(null, "", shelf);
+        this.writeRecord(initial, "pushState");
+      }
+      if (initial) {
+        this.r.shelf.scrollIntoView({ behavior: "instant" });
+        this.open(initial.i);
+      }
+    }, 0);
+    addEventListener("popstate", this.syncRecord);
     this.onSize = () => this.r.glass && this.src && this.lens();
     addEventListener("resize", this.onSize);
   }
@@ -70,6 +89,8 @@ export default class Work extends Component {
       ?.getAnimations({ subtree: true })
       .forEach((animation) => animation.cancel());
     this.mq.removeEventListener("change", this.onMq);
+    clearTimeout(this.initialRoute);
+    removeEventListener("popstate", this.syncRecord);
     removeEventListener("resize", this.onSize);
   }
   // Liquid glass: a displacement map bends the shelf behind the slab, only near its rounded rim.
@@ -167,8 +188,23 @@ export default class Work extends Component {
       ? `translate(${a.left - b.left}px,${a.top - b.top}px) scale(${a.width / b.width})`
       : "scale(.6)";
   }
-  open(i, e) {
-    this.src = e.currentTarget;
+  recordFromUrl() {
+    const id = new URL(location.href).searchParams.get("project");
+    return RECORDS.find((record) => record.id === id);
+  }
+  writeRecord(record, method) {
+    const url = new URL(location.href);
+    url.searchParams.set("project", record.id);
+    history[method]({ recordPlayer: true }, "", url);
+  }
+  syncRecord = () => {
+    const record = this.recordFromUrl();
+    if (this.busy) return;
+    if (record && record.i !== this.state.open) this.open(record.i);
+    if (!record && this.state.open !== null) this.shut();
+  };
+  open(i) {
+    this.src = this.r.shelf.querySelector(`[data-project="${i}"]`);
     this.setState({ open: i, last: i, playing: !this.calm() }, () => {
       this.r.stage.showModal();
       this.lens();
@@ -209,6 +245,9 @@ export default class Work extends Component {
       );
     });
   }
+  requestClose() {
+    if (!this.busy && this.recordFromUrl()) history.back();
+  }
   shut() {
     if (this.busy) return;
     const done = () => {
@@ -219,7 +258,10 @@ export default class Work extends Component {
       );
       this.setState(
         { open: null },
-        () => s && s.focus({ preventScroll: true }),
+        () => {
+          requestAnimationFrame(() => s?.focus({ preventScroll: true }));
+          this.syncRecord();
+        },
       );
     };
     if (this.calm()) return done();
@@ -259,11 +301,12 @@ export default class Work extends Component {
   }
   step(n) {
     if (this.busy || this.state.open === null) return;
-    const projects = this.state.sleeves.filter((record) => record.href);
+    const projects = this.state.sleeves.filter((record) => record.id);
     const current = projects.findIndex(
       (record) => record.i === this.state.open,
     );
     const i = projects[(current + n + projects.length) % projects.length].i;
+    this.writeRecord(RECORDS[i], "replaceState");
     this.setState({ open: i, last: i }, () => {
       if (this.calm()) return;
       const E = "cubic-bezier(.2,.85,.2,1)";
@@ -287,23 +330,33 @@ export default class Work extends Component {
       records: RECORDS.map((r) => ({
         ...r,
         vis: open === r.i ? "hidden" : "visible",
-        pick: (e) => this.open(r.i, e),
+        pick: () => {
+          this.writeRecord(r, "pushState");
+          this.open(r.i);
+        },
       })),
       cur,
       last: RECORDS[last],
       isOpen: open !== null,
-      counter: `${this.state.sleeves.filter((record) => record.href).findIndex((record) => record.i === cur.i) + 1} / ${RECORDS.length}`,
+      counter: `${this.state.sleeves.filter((record) => record.id).findIndex((record) => record.i === cur.i) + 1} / ${RECORDS.length}`,
       spinClass: "spin",
       playState: playing ? "running" : "paused",
       playLabel: playing ? "Pause" : "Play",
       toggle: () => this.setState({ playing: !playing }),
-      close: () => this.shut(),
+      close: () => this.requestClose(),
       prev: () => this.step(-1),
       next: () => this.step(1),
       backdrop: (e) => {
-        if (e.target === e.currentTarget) this.shut();
+        if (e.target === e.currentTarget) this.requestClose();
       },
       onKey: (e) => {
+        if (e.key === "Tab" && e.shiftKey && e.target === this.r.close) {
+          e.preventDefault();
+          const story = this.r.stage.querySelector(".record-story");
+          (story.querySelector("a") || story.querySelector("video") || this.r.nav.querySelector("button:last-of-type")).focus();
+          return;
+        }
+        if (e.target.closest("video")) return;
         if (e.key === "ArrowLeft") this.step(-1);
         else if (e.key === "ArrowRight") this.step(1);
       },
@@ -391,7 +444,7 @@ export default class Work extends Component {
               const r = records[sleeve.i];
               return (
                 <button
-                  key={r.href}
+                  key={r.id}
                   data-project={r.i}
                   style={{ order }}
                   type="button"
@@ -725,6 +778,24 @@ export default class Work extends Component {
                   {counter}
                 </span>
               </div>
+              <article className="record-story" key={cur.id} aria-label={cur.title + " project story"}>
+                <h3>The situation</h3>
+                <p>{cur.detail.situation}</p>
+                <h3>What I built</h3>
+                <ul>{cur.detail.built.map((item) => <li key={item}>{item}</li>)}</ul>
+                <h3>See it work</h3>
+                <p>{cur.detail.seeItWork}</p>
+                {cur.media.detail && (
+                  <video controls playsInline preload="none"
+                    aria-label={cur.title + " walkthrough"}
+                    poster={"/work/" + cur.media.detailPoster}
+                    src={"/work/" + cur.media.detail} />
+                )}
+                {cur.href && <a href={cur.href}>Visit {cur.title}</a>}
+                <h3>Built with</h3>
+                <ul>{cur.detail.builtWith.map((item) => <li key={item}>{item}</li>)}</ul>
+              </article>
+              <span tabIndex={0} onFocus={() => this.r.close.focus()} />
             </div>
           </dialog>
         )}
