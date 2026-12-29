@@ -165,11 +165,13 @@ try {
   };
 
   // ---- Acceptance 4: 8 s without input -> petting; any input -> following -----------
-  // The mouse rests in the hero beside her. Nothing is touched for 11.5 s.
+  // The mouse rests in the hero beside her. Nothing is touched for 17 s:
+  // since SB-27 the dog has its zoomies at 4 s (about 6 s), and she pets it
+  // 1.5 s after it is back on its spot.
   const rest = await screen(page, -0.35, 0.5, 0.06);
   await page.mouse.move(rest.x, rest.y, { steps: 10 });
   const restT = (await state(page)).t;
-  const a4 = await watch(page, 11500, [], 'no input');
+  const a4 = await watch(page, 17000, [], 'no input');
   log.push(...a4);
   await shot('5-petting');
   const petStart = a4.find((s) => s.petting);

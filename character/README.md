@@ -206,6 +206,42 @@ existing bones (no new clip). `scripts/copy-media.mjs` now copies
 - `npm run extras-check` (after `npm run build` at the root) drives the built
   site through each acceptance criterion, with a clip, into `renders/extras/`.
 
+## Naughty husky zoomies (SB-27)
+
+Code only, in the repository root: `app/character/dog.js` (`ZOOM`,
+`startZoomies`, `stepZoomies`), the triggers in `app/character/canvas.js`
+(`ZOOMIES`), and one line in `app/character/controller.js` that holds the
+petting until the dog is back. No model file changed and there is no new
+clip: the sprint is the dog's `follow` clip played up to 2.5 times as fast,
+and the poses are offsets on its existing bones after the mixer.
+
+- **When:** a click or tap on the dog (it does not make her wave), or 4 s
+  without input in the hero, once per quiet spell. Petting still comes at
+  8 s, but never during the run: she pets the dog 1.5 s after it is back.
+  *Proposed to the founder on SB-27; not yet confirmed.*
+- **What, in order (about 5 to 8 s):** stands up; **play bow** to the visitor
+  (chest down, paws forward, head up, tail going fast); **zoomies**: one loop
+  round her at 1.5 m/s (behind her and back in front), leaning into the bend,
+  then a skid, a turn and three quarters of a loop the other way; **sudden
+  stop** with a skid, a head tilt at the cursor, and a **dash** back to its
+  spot, where it sits.
+- **Where:** the hero only, on the visible floor (the same half-width as the
+  following, minus the dog's size), from 0.34 m behind her to 0.24 m in front,
+  and never closer than 0.27 m to her centre. If there is no room for a loop
+  round her (the loop needs 0.34 m each side of her; at 768 px there is
+  0.22 m, at 1440 px only when she stands near the middle), it **shuttles**
+  back and forth in front of her three times instead, skidding at each end.
+- **Ends:** a mouse move of more than 24 px (the first 0.8 s after a click
+  do not count). Its speed, depth and facing go to the ordinary following,
+  which eases them back; a run cut short behind her goes round her, not
+  through her. Scrolling (SB-14 travel) ends it too. A 12 s cut-off sends it
+  home whatever happens.
+- **Off:** reduced motion (a click on the dog does nothing then), while it
+  trots in on load, while she pets it, during travel and at Info, and when
+  the dog has been removed on a slow device.
+- `npm run zoomies-check` (after `npm run build` at the root) drives the
+  built site through the acceptance criteria into `renders/zoomies/`.
+
 ## Known limits
 
 - The cap's logos are removed (the founder's choice). Close up, at a
@@ -233,6 +269,10 @@ existing bones (no new clip). `scripts/copy-media.mjs` now copies
   but the two read as one group. While petting, her free hand just hangs.
   The petting hand is a rigid built hand, so it lies on the fur rather than
   sinking into it.
+- SB-27: the sprint is the waddle played fast, not a real run cycle, so
+  it reads as frantic little legs rather than a gallop; the legs never leave
+  the floor. On the front pass of the loop the dog runs across in front of
+  her trouser legs. Behind her it is hidden by her body for a moment.
 - Not tested on a real phone. Frame rate (60 fps) was measured only in
   headless Chrome on an Apple M3 Pro at 1280 x 800.
 

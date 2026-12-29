@@ -338,6 +338,10 @@ export class CharacterController {
     const canPet = !!this.dog && this.chaseEnabled && !this.reducedMotion && !waving;
     if (canPet) this.idleFor += dt;
     else { this.idleFor = 0; this.petting = false; }
+    // SB-27: never start petting while the dog has the zoomies. The count
+    // is held 1.5 s short of `after`, so once the dog is back and sitting
+    // she pets it 1.5 s later, as if calming it down.
+    if (this.dog?.zooming && !this.petting) this.idleFor = Math.min(this.idleFor, PET.after - 1.5);
     let petGoal = null;
     if (canPet && (this.petting || this.idleFor >= PET.after)) {
       // Which side: the side the dog is on, unless it would not fit on

@@ -41,6 +41,17 @@ const DOG_URL = '/character/dog.glb';
 // the two. `?extras=0|1|2` in the URL fixes the level (for testing).
 const EXTRAS = { warmUp: 2, window: 2, minFps: 45 };
 
+// ---- Husky zoomies (SB-27) -------------------------------------------------------
+// Two ways in, both only in the hero and never with reduced motion (the dog
+// refuses then; see DogController.startZoomies):
+//   - a click or tap on the dog (it does not make her wave then);
+//   - `after` seconds without input, once per quiet spell. Petting (8 s)
+//     waits until the dog is back on its spot.
+// A mouse move of more than `tolerance` px ends it (acceptance 2). After a
+// click the first `grace` ms do not count, so the hand settling on the mouse
+// right after the click does not cancel what it just started.
+const ZOOMIES = { after: 4, grace: 800, tolerance: 24 };
+
 export default function CharacterCanvas({ journey, active, reducedMotion, onReady }) {
   return (
     <Canvas
@@ -102,6 +113,10 @@ function Character({ journey, reducedMotion, onReady }) {
   const extras = useRef({ dog: null, fish: null });
   const fpsMeter = useRef({ t: 0, frames: 0, warm: 0 });
   const lastMove = useRef(performance.now());
+  // SB-27: the idle zoomies play once per quiet spell; any input re-arms them.
+  const zoomArmed = useRef(true);
+  // A click that landed on the dog must not also make her wave.
+  const dogClickAt = useRef(-Infinity);
   const headCentre = useMemo(() => new THREE.Vector3(), []);
   const { camera, gl, size } = useThree();
   const shadow = useThree((s) => s.scene.getObjectByName('contact-shadow'));
@@ -151,26 +166,49 @@ function Character({ journey, reducedMotion, onReady }) {
       );
     };
     const move = (e) => {
+      // SB-27: a deliberate mouse move ends the zoomies; the dog goes back
+      // to following it.
+      const dog = extras.current.dog;
+      if (dog?.zoom && e.pointerType === 'mouse' && last && !last.touch
+        && performance.now() - dog.zoom.startedAt > (dog.zoom.clicked ? ZOOMIES.grace : 0)) {
+        dog.zoom.moved += Math.hypot(e.clientX - last.x, e.clientY - last.y);
+        if (dog.zoom.moved > ZOOMIES.tolerance) dog.stopZoomies();
+      }
       last = { x: e.clientX, y: e.clientY, touch: e.pointerType === 'touch' };
       project();
       lastMove.current = performance.now();
       controller.noteInput();
+      zoomArmed.current = true;
+    };
+    // SB-27: a click or tap on the dog starts the zoomies.
+    const ray = new THREE.Raycaster();
+    const ndc = new THREE.Vector2();
+    const down = (e) => {
+      move(e);
+      const dog = extras.current.dog;
+      if (!dog || !dog.group.visible || !controller.chaseEnabled) return;
+      const r = canvas.getBoundingClientRect();
+      ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+      ray.setFromCamera(ndc, controller.camera);
+      if (!dog.hitTest(ray.ray)) return;
+      dogClickAt.current = performance.now();
+      if (dog.startZoomies()) dog.zoom.clicked = true;
     };
     // Any other input also ends the petting and restarts its 8 s count.
-    const input = () => controller.noteInput();
+    const input = () => { controller.noteInput(); zoomArmed.current = true; };
     // A finger only "points" while it is down.
     const up = (e) => { if (e.pointerType === 'touch') controller.pointerLeft(); };
     // The mouse left the window (relatedTarget is null when it leaves the page).
     const out = (e) => { if (!e.relatedTarget && e.pointerType !== 'touch') controller.pointerLeft(); };
     // Scrolling moves the hero under a still mouse.
-    const scroll = () => { controller.noteInput(); if (controller.pointer.active) project(); };
+    const scroll = () => { controller.noteInput(); zoomArmed.current = true; if (controller.pointer.active) project(); };
 
     // Phones and tablets start in the look-around loop until a finger lands.
     controller.pointer.touch = window.matchMedia('(hover: none)').matches;
 
     const opts = { passive: true };
     window.addEventListener('pointermove', move, opts);
-    window.addEventListener('pointerdown', move, opts);
+    window.addEventListener('pointerdown', down, opts);
     window.addEventListener('pointerup', up, opts);
     window.addEventListener('pointercancel', up, opts);
     document.addEventListener('pointerout', out, opts);
@@ -183,7 +221,7 @@ function Character({ journey, reducedMotion, onReady }) {
       window.removeEventListener('wheel', input);
       window.removeEventListener('touchstart', input);
       window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerdown', move);
+      window.removeEventListener('pointerdown', down);
       window.removeEventListener('pointerup', up);
       window.removeEventListener('pointercancel', up);
       document.removeEventListener('pointerout', out);
@@ -193,7 +231,9 @@ function Character({ journey, reducedMotion, onReady }) {
 
   // ---- Wave: from "Say hi" or a click on her -------------------------------------
   useEffect(() => {
-    const wave = () => controller.sayHi();
+    // The stage's click handler sends this for any click on it, so a click
+    // that just landed on the dog (SB-27) is skipped here.
+    const wave = () => { if (performance.now() - dogClickAt.current > 600) controller.sayHi(); };
     window.addEventListener('character:wave', wave);
     return () => window.removeEventListener('character:wave', wave);
   }, [controller]);
@@ -240,6 +280,9 @@ function Character({ journey, reducedMotion, onReady }) {
     const { dog, fish } = extras.current;
     if (dog) dog.group.visible = !state.onShelf;
     if (fish && state.onShelf) fish.group.visible = false;
+    // SB-27: the idle zoomies, once per quiet spell, before the petting.
+    if (dog && zoomArmed.current && controller.idleFor >= ZOOMIES.after && !controller.petting
+      && controller.chaseEnabled && !state.onShelf && dog.startZoomies()) zoomArmed.current = false;
     if (dog && !state.onShelf) dog.update(dt, camera, {
       human: controller,
       // The dog follows a mouse only, like her chase, and only in the hero.

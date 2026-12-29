@@ -11,7 +11,8 @@
     "prepare-dog": "node scripts/prepare-dog.mjs",
     "hero-check": "node scripts/hero-check.mjs",
     "catch-check": "node scripts/catch-check.mjs",
-    "extras-check": "node scripts/extras-check.mjs"
+    "extras-check": "node scripts/extras-check.mjs",
+    "zoomies-check": "node scripts/zoomies-check.mjs"
   },
   "license": "UNLICENSED",
   "type": "module",
