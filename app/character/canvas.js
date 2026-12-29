@@ -47,7 +47,7 @@ export default function CharacterCanvas({ journey, active, reducedMotion, onRead
       // Never render while the hero is off screen (acceptance 6). The tab
       // being hidden already stops requestAnimationFrame.
       frameloop={active ? 'always' : 'never'}
-      resize={{ offsetSize: true }}
+      resize={{ offsetSize: true, scroll: false }}
       dpr={[1, 2]}
       // `flat` = no tone mapping, matching the preview and the still image.
       flat
@@ -237,7 +237,10 @@ function Character({ journey, reducedMotion, onReady }) {
     const p = controller.pointer;
     const pointerRay = p.active && p.inHero ? controller.tmp.ray.ray : null;
     const now = performance.now();
-    extras.current.dog?.update(dt, camera, {
+    const { dog, fish } = extras.current;
+    if (dog) dog.group.visible = !state.onShelf;
+    if (fish && state.onShelf) fish.group.visible = false;
+    if (dog && !state.onShelf) dog.update(dt, camera, {
       human: controller,
       // The dog follows a mouse only, like her chase, and only in the hero.
       ray: pointerRay && !p.touch && controller.chaseEnabled ? pointerRay : null,
@@ -250,13 +253,11 @@ function Character({ journey, reducedMotion, onReady }) {
         velocity: controller.travelVelocity,
       },
     });
-    if(extras.current.dog) extras.current.dog.group.visible = !state.onShelf;
-    if (extras.current.fish) {
+    if (fish && !state.onShelf) {
       // Her head's centre: the head bone is the chin pivot, the face's
       // middle about 0.18 m above it.
       const head = controller.bones.head.getWorldPosition(headCentre).setY(headCentre.y + 0.18);
-      extras.current.fish.update(dt, camera, { ray: pointerRay, travel: state.progress, head });
-      if(state.onShelf) extras.current.fish.group.visible = false;
+      fish.update(dt, camera, { ray: pointerRay, travel: state.progress, head });
     }
 
     // Frame rate: drop one level of extras for each slow window. A long gap

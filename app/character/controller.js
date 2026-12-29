@@ -466,7 +466,6 @@ export class CharacterController {
     // 4. Catch, only when standing still in the hero with a mouse, never
     //    during a wave, with reduced motion (tracking is off), or while
     //    SB-14 has the chase switched off (scroll animations and `sit`).
-    this.group.updateMatrixWorld(true);
     const canReach = tracking && p.active && p.inHero && !p.touch && this.chaseEnabled
       && !waving && !petting && this.runWeight < 0.15;
 
