@@ -340,3 +340,35 @@
     }
   }
 }
+
+html:has(#work dialog[open]) {
+  overflow: hidden;
+}
+#work .record-story {
+  margin-top: 1.25rem;
+  padding: clamp(1.25rem, 4vw, 3rem);
+  background: #f6efe4;
+  color: #1c2b4a;
+  border-radius: 1.5rem;
+  line-height: 1.55;
+}
+#work .record-story h3 {
+  margin: 2rem 0 .5rem;
+}
+#work .record-story h3:first-child {
+  margin-top: 0;
+}
+#work .record-story :is(p, ul) {
+  margin-block: .5rem;
+  max-width: 70ch;
+}
+#work .record-story video {
+  display: block;
+  width: 100%;
+  max-height: 65vh;
+  margin: 1rem 0;
+}
+#work .record-story a {
+  color: inherit;
+  text-decoration: underline;
+}
