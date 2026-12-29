@@ -15,7 +15,8 @@ export function mountJourney(stage, layer, journey, reduced, setOnScreen) {
   const stickySeat = rail.firstElementChild;
   const arrival = document.querySelector('.arrival-seat');
   const finalSeat = contact.querySelector('.contact-seat');
-  const wide = () => rail.offsetWidth > 0;
+  const shelf = workSeat.closest('.shelf');
+  const seatEase = gsap.parseEase('back.out(1.4)');
   const pose = { position: 0, shrink: 0, sit: 0, seat: 0 };
   const mix = gsap.utils.interpolate;
   let lastScroll = scrollY;
@@ -23,18 +24,20 @@ export function mountJourney(stage, layer, journey, reduced, setOnScreen) {
   let contactSince = null;
 
   function place() {
+    const wide = rail.offsetWidth > 0;
+    const bounds = contact.getBoundingClientRect();
     const origin = stage.getBoundingClientRect();
-    const first = (wide() ? stickySeat : arrival).getBoundingClientRect();
+    const first = (wide ? stickySeat : arrival).getBoundingClientRect();
     const last = finalSeat.getBoundingClientRect();
     const gap = last.top - first.bottom - innerHeight;
-    const atContact = !wide() && gap >= 0 && first.bottom + gap / 2 <= 0;
+    const atContact = !wide && gap >= 0 && first.bottom + gap / 2 <= 0;
     const infoSeat = atContact ? last : first;
     const marker = workSeat.getBoundingClientRect();
-    const secondLedge = workSeat.closest('.shelf')?.clientWidth - 48 < 700 ? standLedge : turntableLedge;
+    const secondLedge = shelf?.clientWidth - 48 < 700 ? standLedge : turntableLedge;
     const remaining = (secondLedge || work).getBoundingClientRect().bottom - 8 - innerHeight * 0.4;
-    const arrivalDistance = wide()
+    const arrivalDistance = wide
       ? rail.getBoundingClientRect().top - (innerHeight - stickySeat.offsetHeight) / 2
-      : arrival.getBoundingClientRect().top - innerHeight * 0.4;
+      : first.top - innerHeight * 0.4;
     const distance = Math.max(1, arrivalDistance - remaining);
     const toInfo = reduced ? Number(heading.getBoundingClientRect().top <= innerHeight * 0.6) : gsap.utils.clamp(0, 1, -remaining / distance);
     const target = {
@@ -56,8 +59,8 @@ export function mountJourney(stage, layer, journey, reduced, setOnScreen) {
     layer.style.transform = 'translate(' + (cx - origin.width * scale / 2) + 'px,' + (cy - origin.height * scale / 2) + 'px) scale(' + scale + ')';
     journey.onShelf = pose.position > 0.99 && toInfo === 0;
     journey.progress = pose.position;
-    journey.sit = reduced ? pose.sit : gsap.utils.clamp(0, 1, (toInfo - 0.8) / 0.2);
-    journey.seat = reduced ? pose.seat : gsap.parseEase('back.out(1.4)')(gsap.utils.clamp(0, 1, (toInfo - 0.85) / 0.15));
+    journey.sit = reduced ? pose.sit : gsap.utils.clamp(0, 1, 1 - (1 - toInfo) / 0.2);
+    journey.seat = reduced ? pose.seat : seatEase(gsap.utils.clamp(0, 1, (toInfo - 0.85) / 0.15));
     const now = performance.now();
     if (scrollY !== lastScroll) {
       journey.velocity = (scrollY - lastScroll) * 1000 / Math.max(16, now - lastTime);
@@ -65,8 +68,7 @@ export function mountJourney(stage, layer, journey, reduced, setOnScreen) {
       lastScroll = scrollY;
     }
     journey.lastMove = lastTime;
-    const bounds = contact.getBoundingClientRect();
-    const nearContact = !reduced && journey.sit === 1 && (wide() || atContact)
+    const nearContact = !reduced && journey.sit === 1 && (wide || atContact)
       && bounds.bottom <= innerHeight + 1 && bounds.bottom > 0 && target.bottom > 0 && target.top < innerHeight;
     contactSince = nearContact ? contactSince ?? now : null;
     journey.waveDue = contactSince === null ? false : contactSince + 300;
