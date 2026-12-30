@@ -3,3 +3,7 @@ node_modules/
 out/
 public/character/
 public/work/
+
+next-env.d.ts
+character/dist/
+*.tsbuildinfo

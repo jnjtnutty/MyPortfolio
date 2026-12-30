@@ -3,11 +3,12 @@
   "version": "1.0.0",
   "description": "",
   "scripts": {
-    "predev": "node scripts/copy-media.mjs",
+    "predev": "node --import tsx scripts/copy-media.ts",
     "dev": "next dev",
-    "prebuild": "node scripts/copy-media.mjs",
+    "prebuild": "node --import tsx scripts/copy-media.ts",
     "build": "next build",
-    "start": "npx serve@latest out"
+    "start": "npx serve@latest out",
+    "typecheck": "next typegen && tsc --noEmit"
   },
   "dependencies": {
     "@fontsource-variable/bricolage-grotesque": "^5.3.2",
@@ -20,5 +21,13 @@
     "three": "^0.188.0"
   },
   "private": true,
-  "type": "module"
+  "type": "module",
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@types/three": "^0.188.0",
+    "tsx": "^4.23.18",
+    "typescript": "^5.9.3"
+  }
 }
