@@ -20,8 +20,8 @@ what was generated and what was built by hand.
 
 | Made by Meshy | Built here (this folder) |
 | --- | --- |
-| Human: body, hair, cap (with its logos), clothes, bag and shoes as one textured mesh (10,000 triangles, 2048 px texture, eyes painted into the texture). Meshy's fists are cut out since SB-24 | Scale to 1.20 m with feet at y = 0, the cap's logos removed (the painted NY and New Era flag repainted with the cap's black, the raised NY smoothed into the cap), texture re-encoded to JPEG and reduced to 1024 px, the 22-bone skeleton and skin weights, the `idle`, `wave`, `sit` and `run` clips, export and compression. SB-24: the open hands (palm, wrist, fingers and thumb, 3,216 triangles in all, `src/hand.js`), their 20 finger bones, and the finger poses in `wave` and `run` |
-| Dog: the husky in a hoodie, one textured mesh (1.85 M triangles) | Reduction to 30 k triangles, scale to 0.50 m, texture to 1024 px, Meshy's 5.4 MB of per-face metadata removed, a 14-bone skeleton and skin weights, the `idle`, `sit` and `follow` clips (`src/dog.js`) |
+| Human: body, hair, cap (with its logos), clothes, bag and shoes as one textured mesh (10,000 triangles, 2048 px texture, eyes painted into the texture). Meshy's fists are cut out since SB-24 | Scale to 1.20 m with feet at y = 0, the cap's logos removed (the painted NY and New Era flag repainted with the cap's black, the raised NY smoothed into the cap), texture re-encoded to JPEG and reduced to 1024 px, the 22-bone skeleton and skin weights, the `idle`, `wave`, `sit` and `run` clips, export and compression. SB-24: the open hands (palm, wrist, fingers and thumb, 3,216 triangles in all, `src/hand.ts`), their 20 finger bones, and the finger poses in `wave` and `run` |
+| Dog: the husky in a hoodie, one textured mesh (1.85 M triangles) | Reduction to 30 k triangles, scale to 0.50 m, texture to 1024 px, Meshy's 5.4 MB of per-face metadata removed, a 14-bone skeleton and skin weights, the `idle`, `sit` and `follow` clips (`src/dog.ts`) |
 
 ## Files the site uses
 
@@ -31,7 +31,7 @@ what was generated and what was built by hand.
 | `public/dog.glb` | The rigged, animated dog, separate so it can be placed and animated on its own (1.13 MB). 0.50 m tall, paws at y = 0, facing +Z |
 | `public/pattaraporn-still.webp` | Transparent 900 x 1200 still for first paint and reduced motion |
 | `public/pattaraporn-still.png` | Source of the WebP above, written by `npm run render`. Convert it again (WebP, quality 75) after each render |
-| `src/limits.js` | Safe look angles for mouse-follow and `applyLook()` |
+| `src/limits.ts` | Safe look angles for mouse-follow and `applyLook()` |
 
 Shading is plain smooth `MeshStandardMaterial` with Meshy's texture. There is
 no toon material and no ink outline.
@@ -54,8 +54,8 @@ pinky1L, pinky2L` under `handL`, and the same ending in `R` under `handR`.
 `1` is the base segment, `2` the tip (child of `1`). Like every bone in
 this rig they have identity rest rotations; the bind pose is a relaxed hand,
 a little curled. To open or close a hand, rotate each finger bone about its
-curl axis (`FINGER_CURL_AXES` in `src/rig.js`; positive closes toward the
-palm) by `gripAngle(name, grip)` from `src/hand.js`, where grip -1 is open
+curl axis (`FINGER_CURL_AXES` in `src/rig.ts`; positive closes toward the
+palm) by `gripAngle(name, grip)` from `src/hand.ts`, where grip -1 is open
 (fingers straight), 0 relaxed and 1 cupped. The clips and the page use the
 same two functions.
 
@@ -77,7 +77,7 @@ There are no `lidL` / `lidR` meshes and no morph targets any more, so SB-11
 code must not look for them.
 
 The rebuilt-eye option (separate white, iris and morph-target lids) is still
-in `src/character.js`, switched off by `SEPARATE_EYES = false`.
+in `src/character.ts`, switched off by `SEPARATE_EYES = false`.
 
 **Dog bones:** `root, hips, spine, chest, head, legL, footL, legR, footR,
 armL, pawL, armR, pawR, tail` (its left is +X).
@@ -88,7 +88,7 @@ while the visitor scrolls)
 | Clip | Length | Loop | Notes |
 | --- | --- | --- | --- |
 | `sit` | 0.8 s | once, clamp | Drops onto its bottom, legs forward. For the hero. |
-| `follow` | 0.6 s | repeat | Waddle in place. Not played on the site since SB-27: the steps there are driven in code (`GAIT` in `app/character/dog.js`). Kept in the file for other uses. |
+| `follow` | 0.6 s | repeat | Waddle in place. Not played on the site since SB-27: the steps there are driven in code (`GAIT` in `app/character/dog.ts`). Kept in the file for other uses. |
 | `idle` | 3.0 s | repeat | Breathing, head tilt, tail wag. Only chest, head and tail, so play it together with `sit` or `follow`. |
 
 **Size and orientation:** 1.20 m tall including the cap, in metres, feet at
@@ -131,8 +131,8 @@ repository.
 
 ## On the page (SB-11)
 
-`app/character/controller.js` (repository root) drives the figure in the
-hero; `app/character/canvas.js` and `app/hero-character.js` are the React
+`app/character/controller.ts` (repository root) drives the figure in the
+hero; `app/character/canvas.tsx` and `app/hero-character.tsx` are the React
 glue. `npm run dev` / `npm run build` at the root copy `public/pattaraporn.glb`
 from here to `public/character/` (git-ignored), so this folder stays the only
 source of the model.
@@ -168,11 +168,11 @@ source of the model.
 
 ## Husky, balloon fish and petting (SB-15)
 
-Code only, in the repository root: `app/character/dog.js`, `app/character/fish.js`,
-and step 5 of `app/character/controller.js`. No model file changed: the dog is
+Code only, in the repository root: `app/character/dog.ts`, `app/character/fish.ts`,
+and step 5 of `app/character/controller.ts`. No model file changed: the dog is
 `public/dog.glb` from SB-12 with its `idle`, `sit` and `follow` clips, the fish
 are built in code, and the petting is a procedural pose on the human's
-existing bones (no new clip). `scripts/copy-media.mjs` now copies
+existing bones (no new clip). `scripts/copy-media.ts` now copies
 `dog.glb` to `public/character/` as well.
 
 - **Dog follows the cursor** (mouse in the hero only, like her chase): it
@@ -210,9 +210,9 @@ existing bones (no new clip). `scripts/copy-media.mjs` now copies
 
 ## Naughty husky zoomies (SB-27)
 
-Code only, in the repository root: `app/character/dog.js` (`ZOOM`,
-`startZoomies`, `stepZoomies`), the triggers in `app/character/canvas.js`
-(`ZOOMIES`), and one line in `app/character/controller.js` that holds the
+Code only, in the repository root: `app/character/dog.ts` (`ZOOM`,
+`startZoomies`, `stepZoomies`), the triggers in `app/character/canvas.tsx`
+(`ZOOMIES`), and one line in `app/character/controller.ts` that holds the
 petting until the dog is back. No model file changed and there is no new
 clip: the steps are a gait driven in code on the leg, foot and arm bones
 (see "Legs" below), and the poses are offsets on its existing bones after
@@ -251,13 +251,13 @@ the mixer.
   Back at the top it reappears just off the right edge and trots in to its
   spot, as on load (with reduced motion it is simply there, seated). If the
   visitor comes back while it is still fading, it fades back in where it is.
-  `DogController.present()` in `app/character/dog.js`.
+  `DogController.present()` in `app/character/dog.ts`.
 - `npm run zoomies-check` (after `npm run build` at the root) drives the
   built site through the acceptance criteria into `renders/zoomies/`.
 - **Legs (the founder's review):** the `follow` clip only swung the legs
   ±0.45 rad at a fixed rate, which barely shows on legs this short, so the
   dog looked like it slid. It is no longer played. Instead `GAIT` in
-  `app/character/dog.js` swings the legs (±0.8 rad walking, up to ±1.15
+  `app/character/dog.ts` swings the legs (±0.8 rad walking, up to ±1.15
   rad sprinting), rolls the hips up on the swinging leg's side and tips
   its toes up (there are no knees), swings the arms opposite, keeps the
   standing foot on the floor (within 3 mm, measured), and adds a waddle
